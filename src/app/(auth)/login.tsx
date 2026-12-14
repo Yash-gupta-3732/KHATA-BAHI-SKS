@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -17,6 +16,34 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { isFirebaseConfigured } from '@/config/firebase';
 import { Palette, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { showAlert } from '@/utils/dialogs';
+
+function formatAuthError(err: unknown, mode: 'login' | 'register'): string {
+  const code =
+    err && typeof err === 'object' && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  switch (code) {
+    case 'auth/invalid-email':
+      return 'Email address sahi format mein daalein (e.g., name@gmail.com).';
+    case 'auth/weak-password':
+      return 'Password kam se kam 6 characters ka hona chahiye.';
+    case 'auth/email-already-in-use':
+      return 'Ye email pehle se registered hai — upar "Shop Login" tab se sign in karein.';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return mode === 'login'
+        ? 'Email ya password galat hai — ya agar naya account banana hai toh upar "Create Account" tab chunein.'
+        : 'Account create nahi ho saka — email aur password check karein.';
+    case 'auth/too-many-requests':
+      return 'Bahut zyada koshish ki gayi — kuch der baad dobara try karein.';
+    case 'auth/network-request-failed':
+      return 'Internet connection check karein aur dobara try karein.';
+    default:
+      return err instanceof Error ? err.message : 'Authentication failed';
+  }
+}
 
 export default function LoginScreen() {
   const { signIn, signUp, enterDemoMode } = useAuth();
@@ -25,14 +52,20 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const handleSubmit = async () => {
+    setErrorMsg('');
     if (!email.trim() || !password) {
-      Alert.alert('Zaroori Jankari', 'Kripya email aur password dono daalein.');
+      const msg = 'Kripya email aur password dono daalein.';
+      setErrorMsg(msg);
+      showAlert('Zaroori Jankari', msg);
       return;
     }
     if (password.length < 6) {
-      Alert.alert('Kamzor Password', 'Password kam se kam 6 characters ka hona chahiye.');
+      const msg = 'Password kam se kam 6 characters ka hona chahiye (jaise: 123456).';
+      setErrorMsg(msg);
+      showAlert('Kamzor Password', msg);
       return;
     }
 
@@ -44,8 +77,9 @@ export default function LoginScreen() {
         await signUp(email, password);
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Login failed';
-      Alert.alert('Authentication Error', msg);
+      const msg = formatAuthError(err, mode);
+      setErrorMsg(msg);
+      showAlert('Authentication Error', msg);
     } finally {
       setSubmitting(false);
     }
@@ -92,14 +126,20 @@ export default function LoginScreen() {
           <View style={styles.card}>
             <View style={styles.segmentRow}>
               <Pressable
-                onPress={() => setMode('login')}
+                onPress={() => {
+                  setMode('login');
+                  setErrorMsg('');
+                }}
                 style={[styles.segmentBtn, mode === 'login' && styles.segmentBtnActive]}>
                 <Text style={[styles.segmentText, mode === 'login' && styles.segmentTextActive]}>
                   Shop Login
                 </Text>
               </Pressable>
               <Pressable
-                onPress={() => setMode('register')}
+                onPress={() => {
+                  setMode('register');
+                  setErrorMsg('');
+                }}
                 style={[styles.segmentBtn, mode === 'register' && styles.segmentBtnActive]}>
                 <Text
                   style={[styles.segmentText, mode === 'register' && styles.segmentTextActive]}>
@@ -113,7 +153,10 @@ export default function LoginScreen() {
               <Ionicons name="mail-outline" size={18} color={Palette.textSecondary} />
               <TextInput
                 value={email}
-                onChangeText={setEmail}
+                onChangeText={(t) => {
+                  setEmail(t);
+                  if (errorMsg) setErrorMsg('');
+                }}
                 placeholder="shop@suryajewellers.com"
                 placeholderTextColor={Palette.textMuted}
                 autoCapitalize="none"
@@ -122,15 +165,20 @@ export default function LoginScreen() {
               />
             </View>
 
-            <Text style={styles.inputLabel}>Password</Text>
+            <Text style={styles.inputLabel}>Password (minimum 6 characters)</Text>
             <View style={styles.inputBox}>
               <Ionicons name="lock-closed-outline" size={18} color={Palette.textSecondary} />
               <TextInput
                 value={password}
-                onChangeText={setPassword}
-                placeholder="••••••••"
+                onChangeText={(t) => {
+                  setPassword(t);
+                  if (errorMsg) setErrorMsg('');
+                }}
+                placeholder="Min 6 characters"
                 placeholderTextColor={Palette.textMuted}
                 secureTextEntry={!showPassword}
+                returnKeyType="done"
+                onSubmitEditing={() => void handleSubmit()}
                 style={styles.input}
               />
               <Pressable onPress={() => setShowPassword((v) => !v)} hitSlop={8}>
@@ -141,6 +189,13 @@ export default function LoginScreen() {
                 />
               </Pressable>
             </View>
+
+            {errorMsg ? (
+              <View style={styles.errorBox}>
+                <Ionicons name="alert-circle" size={18} color={Palette.baakiRed} />
+                <Text style={styles.errorText}>{errorMsg}</Text>
+              </View>
+            ) : null}
 
             <Pressable
               onPress={() => void handleSubmit()}
@@ -328,6 +383,25 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 15,
     color: Palette.textPrimary,
+  },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Palette.baakiRedTint,
+    borderWidth: 1,
+    borderColor: '#F3B6B6',
+    borderRadius: Radii.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 10,
+    marginBottom: Spacing.sm,
+  },
+  errorText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: Palette.baakiRed,
+    lineHeight: 18,
   },
   submitBtn: {
     flexDirection: 'row',

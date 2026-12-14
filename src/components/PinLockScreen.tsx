@@ -1,7 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import {
-  Alert,
   Pressable,
   StyleSheet,
   Text,
@@ -11,6 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Palette, Radii, Spacing, Typography } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { confirmAction } from '@/utils/dialogs';
 
 const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'] as const;
 
@@ -43,14 +43,13 @@ export function PinLockScreen() {
   };
 
   const handleForgotPin = () => {
-    Alert.alert(
-      'Sign Out?',
-      'PIN bhool gaye hain toh account sign out karke dobara login kar sakte hain.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Sign Out', style: 'destructive', onPress: () => void signOut() },
-      ]
-    );
+    confirmAction({
+      title: 'Sign Out?',
+      message: 'PIN bhool gaye hain toh account sign out karke dobara login kar sakte hain.',
+      confirmText: 'Sign Out',
+      destructive: true,
+      onConfirm: () => signOut(),
+    });
   };
 
   return (

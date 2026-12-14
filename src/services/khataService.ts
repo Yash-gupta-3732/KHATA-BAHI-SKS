@@ -35,6 +35,7 @@ import {
   sanitizeIndianPhone,
   toEpochMs,
 } from '@/utils/format';
+import { computeCustomerTotalsFromLedger, roundMoney } from '@/utils/ledger';
 
 export interface CustomerInput {
   name: string;
@@ -61,10 +62,6 @@ export interface PaymentInput {
   mode: PaymentMode;
   linkedTxId: string | null;
   notes: string;
-}
-
-function roundMoney(n: number): number {
-  return Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
 }
 
 function isOfflineTransactionError(error: unknown): boolean {
@@ -363,7 +360,7 @@ export async function deleteCustomerCascade(uid: string, customerId: string): Pr
  * Recomputes derived metadata (metalsPurchased, hasOldExchange, lastTransactionDate,
  * latestItemSummary) and verifies aggregate totals from subcollections after an edit/delete.
  */
-async function syncCustomerDerivedMetadata(uid: string, customerId: string): Promise<void> {
+export async function syncCustomerDerivedMetadata(uid: string, customerId: string): Promise<void> {
   const db = getFirebaseDb();
   const [txSnap, paySnap] = await Promise.all([
     getDocs(transactionsCollectionRef(uid, customerId)),
@@ -373,11 +370,10 @@ async function syncCustomerDerivedMetadata(uid: string, customerId: string): Pro
   const sales = txSnap.docs.map((d) => mapSaleDoc(d.id, customerId, d.data()));
   const payments = paySnap.docs.map((d) => mapPaymentDoc(d.id, customerId, d.data()));
 
-  const totalBilled = roundMoney(sales.reduce((sum, s) => sum + s.netPayable, 0));
-  const initialPaidSum = sales.reduce((sum, s) => sum + s.initialPaid, 0);
-  const installmentSum = payments.reduce((sum, p) => sum + p.amount, 0);
-  const totalPaid = roundMoney(initialPaidSum + installmentSum);
-  const balanceDue = roundMoney(totalBilled - totalPaid);
+  const { totalBilled, totalPaid, balanceDue } = computeCustomerTotalsFromLedger(
+    sales,
+    payments
+  );
 
   const metalSet = new Set<string>();
   let hasOldExchange = false;
@@ -464,8 +460,8 @@ export async function addSaleTransaction(
         : [];
       const prevLastDate = toEpochMs(cData.lastTransactionDate, 0);
 
-      const nextBilled = roundMoney(prevBilled + netPayable);
-      const nextPaid = roundMoney(prevPaid + initialPaid);
+      const nextBilled = roundMoney(prevBilled + totalAmount);
+      const nextPaid = roundMoney(prevPaid + initialPaid + oldExchangeAmount);
       const nextBalance = roundMoney(nextBilled - nextPaid);
 
       const nextMetals = metalCat && !prevMetals.includes(metalCat)
@@ -494,9 +490,9 @@ export async function addSaleTransaction(
     const batch = writeBatch(db);
     batch.set(txRef, txPayload);
     const updatePayload: Record<string, unknown> = {
-      totalBilled: increment(netPayable),
-      totalPaid: increment(initialPaid),
-      balanceDue: increment(netPayable - initialPaid),
+      totalBilled: increment(totalAmount),
+      totalPaid: increment(initialPaid + oldExchangeAmount),
+      balanceDue: increment(totalAmount - initialPaid - oldExchangeAmount),
       lastTransactionDate: Timestamp.fromMillis(input.date),
       latestItemSummary: itemSummary,
     };
@@ -536,18 +532,17 @@ export async function updateSaleTransaction(
     }
 
     const oldData = oldTxSnap.data();
-    const oldNetPayable = roundMoney(
-      oldData.netPayable !== undefined
-        ? Number(oldData.netPayable)
-        : Math.max(0, Number(oldData.totalAmount ?? 0) - Number(oldData.oldExchangeAmount ?? 0))
-    );
+    const oldTotalAmount = roundMoney(Number(oldData.totalAmount ?? 0));
+    const oldExchangePrev = roundMoney(Number(oldData.oldExchangeAmount ?? 0));
     const oldInitialPaid = roundMoney(Number(oldData.initialPaid ?? 0));
 
     const prevBilled = roundMoney(Number(cSnap.data().totalBilled ?? 0));
     const prevPaid = roundMoney(Number(cSnap.data().totalPaid ?? 0));
 
-    const nextBilled = roundMoney(prevBilled + (netPayable - oldNetPayable));
-    const nextPaid = roundMoney(prevPaid + (initialPaid - oldInitialPaid));
+    const nextBilled = roundMoney(prevBilled + (totalAmount - oldTotalAmount));
+    const nextPaid = roundMoney(
+      prevPaid + (initialPaid + oldExchangeAmount - (oldInitialPaid + oldExchangePrev))
+    );
     const nextBalance = roundMoney(nextBilled - nextPaid);
 
     tx.update(txRef, {
@@ -590,18 +585,17 @@ export async function deleteSaleTransaction(
     }
 
     const oldData = oldTxSnap.data();
-    const oldNetPayable = roundMoney(
-      oldData.netPayable !== undefined
-        ? Number(oldData.netPayable)
-        : Math.max(0, Number(oldData.totalAmount ?? 0) - Number(oldData.oldExchangeAmount ?? 0))
-    );
+    const oldTotalAmount = roundMoney(Number(oldData.totalAmount ?? 0));
+    const oldExchangePrev = roundMoney(Number(oldData.oldExchangeAmount ?? 0));
     const oldInitialPaid = roundMoney(Number(oldData.initialPaid ?? 0));
 
     const prevBilled = roundMoney(Number(cSnap.data().totalBilled ?? 0));
     const prevPaid = roundMoney(Number(cSnap.data().totalPaid ?? 0));
 
-    const nextBilled = roundMoney(Math.max(0, prevBilled - oldNetPayable));
-    const nextPaid = roundMoney(Math.max(0, prevPaid - oldInitialPaid));
+    const nextBilled = roundMoney(Math.max(0, prevBilled - oldTotalAmount));
+    const nextPaid = roundMoney(
+      Math.max(0, prevPaid - (oldInitialPaid + oldExchangePrev))
+    );
     const nextBalance = roundMoney(nextBilled - nextPaid);
 
     tx.delete(txRef);

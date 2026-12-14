@@ -3,7 +3,6 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -22,6 +21,7 @@ import {
   METAL_PURITY_OPTIONS,
   MetalPurity,
 } from '@/types/khata';
+import { showAlert } from '@/utils/dialogs';
 import { formatINR, parsePositiveNumber } from '@/utils/format';
 
 export default function AddOrEditSaleScreen() {
@@ -93,19 +93,19 @@ export default function AddOrEditSaleScreen() {
 
   const handleSave = async () => {
     if (!customerId) {
-      Alert.alert('Error', 'Customer ID missing.');
+      showAlert('Error', 'Customer ID missing.');
       return;
     }
     if (!itemName.trim()) {
-      Alert.alert('Zaroori', 'Kya Saman Liya (Item Name) daalein.');
+      showAlert('Zaroori', 'Kya Saman Liya (Item Name) daalein.');
       return;
     }
     if (grossAmount <= 0) {
-      Alert.alert('Zaroori', 'Total Amount ₹0 se zyada daalein.');
+      showAlert('Zaroori', 'Total Amount ₹0 se zyada daalein.');
       return;
     }
     if (oldExchangeAmount > grossAmount) {
-      Alert.alert(
+      showAlert(
         'Check Exchange',
         'Old Gold/Silver exchange amount Total Amount se zyada nahi ho sakta.'
       );
@@ -134,7 +134,7 @@ export default function AddOrEditSaleScreen() {
       }
       router.back();
     } catch (err) {
-      Alert.alert('Save Error', err instanceof Error ? err.message : 'Transaction failed');
+      showAlert('Save Error', err instanceof Error ? err.message : 'Transaction failed');
     } finally {
       setSaving(false);
     }
@@ -217,12 +217,18 @@ export default function AddOrEditSaleScreen() {
 
           {/* Live Auto-Calculated Preview */}
           <View style={styles.previewBox}>
+            <View style={styles.previewRow}>
+              <Text style={styles.previewLabel}>Total Bill (Saman)</Text>
+              <Text style={styles.previewNet}>{formatINR(grossAmount)}</Text>
+            </View>
             {oldExchangeAmount > 0 && (
               <View style={styles.previewRow}>
                 <Text style={styles.previewLabel}>
-                  Net Payable (after -{formatINR(oldExchangeAmount)} exchange)
+                  Total Jama at Purchase (Cash {formatINR(initialPaid)} + Exch {formatINR(oldExchangeAmount)})
                 </Text>
-                <Text style={styles.previewNet}>{formatINR(netPayable)}</Text>
+                <Text style={[styles.previewNet, styles.greenText]}>
+                  {formatINR(initialPaid + oldExchangeAmount)}
+                </Text>
               </View>
             )}
             <View style={styles.previewRow}>

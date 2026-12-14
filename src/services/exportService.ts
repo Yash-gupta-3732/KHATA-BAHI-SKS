@@ -11,6 +11,11 @@ import {
   VillageSummary,
 } from '@/types/khata';
 import { formatDateDDMMMYYYY, formatINR } from '@/utils/format';
+import {
+  buildUnifiedJamaTimeline,
+  computeCustomerTotalsFromLedger,
+  computePerBillLiveStatus,
+} from '@/utils/ledger';
 
 function escapeHtml(text: string): string {
   return text
@@ -279,41 +284,17 @@ export async function generateAndShareCustomerPdf(
   shopProfile: ShopProfile
 ): Promise<void> {
   const sortedSales = [...transactions].sort((a, b) => b.date - a.date);
-  const txMap = new Map(transactions.map((t) => [t.id, t]));
+  const {
+    totalBilled: liveTotalBilled,
+    totalPaid: liveTotalPaid,
+    balanceDue: liveBalanceDue,
+  } = computeCustomerTotalsFromLedger(transactions, payments);
+  const perBillStatus = computePerBillLiveStatus(transactions, payments);
+  const jamaTimeline = buildUnifiedJamaTimeline(transactions, payments);
 
-  // Build complete Jama history: all installments + initial payments made at purchase
-  interface PdfJamaEntry {
-    date: number;
-    createdAt: number;
-    typeLabel: string;
-    detail: string;
-    amount: number;
-  }
-
-  const allJamaEntries: PdfJamaEntry[] = [
-    ...payments.map((p) => {
-      const linkedSale = p.linkedTxId ? txMap.get(p.linkedTxId) : undefined;
-      const detailParts: string[] = [];
-      if (linkedSale) detailParts.push(`Bill: ${linkedSale.itemName}`);
-      if (p.notes) detailParts.push(p.notes);
-      return {
-        date: p.date,
-        createdAt: p.createdAt,
-        typeLabel: p.mode,
-        detail: detailParts.join(' • ') || 'Installment Jama',
-        amount: p.amount,
-      };
-    }),
-    ...transactions
-      .filter((s) => s.initialPaid > 0)
-      .map((s) => ({
-        date: s.date,
-        createdAt: s.createdAt,
-        typeLabel: 'Initial Jama',
-        detail: `At purchase of ${s.itemName}`,
-        amount: s.initialPaid,
-      })),
-  ].sort((a, b) => b.date - a.date || b.createdAt - a.createdAt);
+  const totalOldExchange = sortedSales.reduce((sum, s) => sum + s.oldExchangeAmount, 0);
+  const totalInitialPaid = sortedSales.reduce((sum, s) => sum + s.initialPaid, 0);
+  const totalInstallments = payments.reduce((sum, p) => sum + p.amount, 0);
 
   const salesRowsHtml = sortedSales.length
     ? sortedSales
@@ -321,13 +302,14 @@ export async function generateAndShareCustomerPdf(
           const metaParts: string[] = [];
           if (s.metalPurity) metaParts.push(escapeHtml(s.metalPurity));
           if (s.weightGrams) metaParts.push(`${s.weightGrams}g`);
-          if (s.oldExchangeAmount > 0) {
-            metaParts.push(
-              `Old Exch: -${formatINR(s.oldExchangeAmount)}${
-                s.oldExchangeDetails ? ` (${escapeHtml(s.oldExchangeDetails)})` : ''
-              }`
-            );
+          if (s.oldExchangeDetails) {
+            metaParts.push(`Exch: ${escapeHtml(s.oldExchangeDetails)}`);
           }
+          const st = perBillStatus.get(s.id);
+          const liveBaaki =
+            st?.liveBaaki ?? s.totalAmount - (s.initialPaid + s.oldExchangeAmount);
+          const billInstallments = st?.installmentsApplied ?? 0;
+
           return `
             <tr>
               <td>${escapeHtml(formatDateDDMMMYYYY(s.date))}</td>
@@ -336,29 +318,34 @@ export async function generateAndShareCustomerPdf(
                 ${metaParts.length ? `<div class="sub">${metaParts.join(' • ')}</div>` : ''}
                 ${s.notes ? `<div class="sub">${escapeHtml(s.notes)}</div>` : ''}
               </td>
-              <td class="num">${formatINR(s.netPayable)}</td>
+              <td class="num"><strong>${formatINR(s.totalAmount)}</strong></td>
+              <td class="num ${s.oldExchangeAmount > 0 ? 'green' : 'muted'}">${
+                s.oldExchangeAmount > 0 ? `+${formatINR(s.oldExchangeAmount)}` : '₹0'
+              }</td>
               <td class="num green">${formatINR(s.initialPaid)}</td>
-              <td class="num red">${formatINR(s.balanceAtPurchase)}</td>
+              <td class="num green">${formatINR(billInstallments)}</td>
+              <td class="num ${liveBaaki > 0 ? 'red' : 'green'}"><strong>${formatINR(liveBaaki)}</strong></td>
             </tr>
           `;
         })
         .join('')
-    : `<tr><td colspan="5" class="empty">Koi saman entry nahi hai.</td></tr>`;
+    : `<tr><td colspan="7" class="empty">Koi saman entry nahi hai.</td></tr>`;
 
-  const paymentRowsHtml = allJamaEntries.length
-    ? allJamaEntries
+  const paymentRowsHtml = jamaTimeline.length
+    ? jamaTimeline
         .map(
           (entry) => `
             <tr>
               <td>${escapeHtml(formatDateDDMMMYYYY(entry.date))}</td>
-              <td><span class="badge">${escapeHtml(entry.typeLabel)}</span></td>
+              <td><span class="badge">${escapeHtml(entry.modeLabel)}</span></td>
               <td>${escapeHtml(entry.detail)}</td>
               <td class="num green"><strong>${formatINR(entry.amount)}</strong></td>
+              <td class="num ${entry.runningBaakiAfter > 0 ? 'red' : 'green'}">${formatINR(entry.runningBaakiAfter)}</td>
             </tr>
           `
         )
         .join('')
-    : `<tr><td colspan="4" class="empty">Koi jama entry nahi hai.</td></tr>`;
+    : `<tr><td colspan="5" class="empty">Koi jama entry nahi hai.</td></tr>`;
 
   const safeName = customer.name.replace(/[^a-zA-Z0-9]/g, '_');
   const filename = `${safeName}_Khata_Slip.pdf`;
@@ -386,16 +373,28 @@ export async function generateAndShareCustomerPdf(
           .kpi-val { font-size: 17px; font-weight: 800; margin-top: 4px; }
           .red { color: #C62828; }
           .green { color: #1B7F4C; }
+          .maroon { color: #6B1D2A; }
+          .muted { color: #988C83; }
           h3 { color: #6B1D2A; font-size: 14px; margin: 18px 0 8px 0; border-left: 4px solid #C59B27; padding-left: 8px; }
-          table { width: 100%; border-collapse: collapse; font-size: 12px; }
-          th { background: #6B1D2A; color: #FFFFFF; text-align: left; padding: 8px; font-size: 11px; }
-          td { border-bottom: 1px solid #EFE9DC; padding: 8px; vertical-align: top; }
+          table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+          th { background: #6B1D2A; color: #FFFFFF; text-align: left; padding: 8px 6px; font-size: 10.5px; }
+          td { border-bottom: 1px solid #EFE9DC; padding: 8px 6px; vertical-align: top; }
           tfoot td { background: #FAF8F5; font-weight: 800; border-top: 2px solid #E7DEC8; }
           .badge { display: inline-block; background: #EAF6EF; color: #1B7F4C; padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; }
           .num { text-align: right; white-space: nowrap; }
           .sub { font-size: 10px; color: #665A52; margin-top: 2px; }
           .empty { text-align: center; color: #988C83; padding: 14px; }
-          .footer { margin-top: 24px; border-top: 1px dashed #C59B27; padding-top: 10px; font-size: 11px; color: #665A52; text-align: center; }
+          .final-box { margin-top: 20px; border: 1.5px solid #C59B27; border-radius: 10px; background: #FAF8F5; padding: 14px 16px; page-break-inside: avoid; }
+          .final-title { font-size: 12px; font-weight: 800; color: #6B1D2A; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 8px; }
+          .final-row { display: flex; justify-content: space-between; font-size: 12px; padding: 4px 0; color: #1E1815; }
+          .final-divider { border-top: 1.5px dashed #C59B27; margin: 8px 0; }
+          .final-net-row { display: flex; justify-content: space-between; align-items: center; padding-top: 2px; }
+          .final-net-label { font-size: 15px; font-weight: 800; color: #6B1D2A; }
+          .final-net-val { font-size: 20px; font-weight: 800; }
+          .status-pill { display: inline-block; font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; margin-left: 8px; vertical-align: middle; }
+          .status-paid { background: #EAF6EF; color: #1B7F4C; border: 1px solid #B8E0C9; }
+          .status-due { background: #FDECEC; color: #C62828; border: 1px solid #F5C2C2; }
+          .footer { margin-top: 22px; border-top: 1px dashed #C59B27; padding-top: 10px; font-size: 11px; color: #665A52; text-align: center; }
         </style>
       </head>
       <body>
@@ -422,15 +421,15 @@ export async function generateAndShareCustomerPdf(
         <div class="kpi-grid">
           <div class="kpi">
             <div class="kpi-label">Kul Bill (Total)</div>
-            <div class="kpi-val">${formatINR(customer.totalBilled)}</div>
+            <div class="kpi-val">${formatINR(liveTotalBilled)}</div>
           </div>
           <div class="kpi">
-            <div class="kpi-label">Kul Jama (Paid)</div>
-            <div class="kpi-val green">${formatINR(customer.totalPaid)}</div>
+            <div class="kpi-label">Kul Jama (Cash + Exch.)</div>
+            <div class="kpi-val green">${formatINR(liveTotalPaid)}</div>
           </div>
-          <div class="kpi" style="background:#FDECEC; border-color:#F5C2C2;">
-            <div class="kpi-label">Shesh Baaki (Due)</div>
-            <div class="kpi-val red">${formatINR(customer.balanceDue)}</div>
+          <div class="kpi" style="background:${liveBalanceDue > 0 ? '#FDECEC' : '#EAF6EF'}; border-color:${liveBalanceDue > 0 ? '#F5C2C2' : '#B8E0C9'};">
+            <div class="kpi-label">Updated Net Baaki</div>
+            <div class="kpi-val ${liveBalanceDue > 0 ? 'red' : 'green'}">${formatINR(liveBalanceDue)}</div>
           </div>
         </div>
 
@@ -440,23 +439,27 @@ export async function generateAndShareCustomerPdf(
             <tr>
               <th>Date</th>
               <th>Item Details</th>
-              <th class="num">Net Bill</th>
-              <th class="num">Initial Paid</th>
-              <th class="num">Purchase Baaki</th>
+              <th class="num">Total Bill</th>
+              <th class="num">Old Exch. (Jama)</th>
+              <th class="num">Initial Jama</th>
+              <th class="num">Installments</th>
+              <th class="num">Updated Baaki</th>
             </tr>
           </thead>
           <tbody>${salesRowsHtml}</tbody>
           <tfoot>
             <tr>
               <td colspan="2">Total (${sortedSales.length} Bills)</td>
-              <td class="num">${formatINR(customer.totalBilled)}</td>
-              <td class="num green">${formatINR(sortedSales.reduce((s, t) => s + t.initialPaid, 0))}</td>
-              <td class="num"></td>
+              <td class="num">${formatINR(liveTotalBilled)}</td>
+              <td class="num green">${totalOldExchange > 0 ? `+${formatINR(totalOldExchange)}` : '₹0'}</td>
+              <td class="num green">${formatINR(totalInitialPaid)}</td>
+              <td class="num green">${formatINR(totalInstallments)}</td>
+              <td class="num ${liveBalanceDue > 0 ? 'red' : 'green'}">${formatINR(liveBalanceDue)}</td>
             </tr>
           </tfoot>
         </table>
 
-        <h3>Jama History (All Payments Received)</h3>
+        <h3>Jama History (All Payments & Exchange Credits)</h3>
         <table>
           <thead>
             <tr>
@@ -464,16 +467,54 @@ export async function generateAndShareCustomerPdf(
               <th>Mode</th>
               <th>Details / Notes</th>
               <th class="num">Amount Jama</th>
+              <th class="num">Updated Baaki</th>
             </tr>
           </thead>
           <tbody>${paymentRowsHtml}</tbody>
           <tfoot>
             <tr>
               <td colspan="3">Kul Jama (Total Paid)</td>
-              <td class="num green">${formatINR(customer.totalPaid)}</td>
+              <td class="num green">${formatINR(liveTotalPaid)}</td>
+              <td class="num ${liveBalanceDue > 0 ? 'red' : 'green'}">${formatINR(liveBalanceDue)}</td>
             </tr>
           </tfoot>
         </table>
+
+        <div class="final-box">
+          <div class="final-title">Final Account Summary (Hisab)</div>
+          <div class="final-row">
+            <span>Total Bill (Kul Kharidari)</span>
+            <strong>${formatINR(liveTotalBilled)}</strong>
+          </div>
+          <div class="final-row">
+            <span>Less: Cash / UPI Initial + Installment Jama</span>
+            <strong class="green">-${formatINR(totalInitialPaid + totalInstallments)}</strong>
+          </div>
+          ${
+            totalOldExchange > 0
+              ? `<div class="final-row">
+                  <span>Less: Old Gold / Silver Exchange (Added to Jama)</span>
+                  <strong class="green">-${formatINR(totalOldExchange)}</strong>
+                </div>`
+              : ''
+          }
+          <div class="final-row">
+            <span>Kul Jama (Total Paid + Exchange)</span>
+            <strong class="green">-${formatINR(liveTotalPaid)}</strong>
+          </div>
+          <div class="final-divider"></div>
+          <div class="final-net-row">
+            <div>
+              <span class="final-net-label">Updated Net Baaki (Shesh Rashi)</span>
+              <span class="status-pill ${liveBalanceDue > 0 ? 'status-due' : 'status-paid'}">
+                ${liveBalanceDue > 0 ? 'BAAKI PENDING' : 'HISAB SETTLED'}
+              </span>
+            </div>
+            <span class="final-net-val ${liveBalanceDue > 0 ? 'red' : 'green'}">
+              ${formatINR(liveBalanceDue)}
+            </span>
+          </div>
+        </div>
 
         <div class="footer">
           ${escapeHtml(shopProfile.shopName)} • Generated via Khata Bahi App • Dhanyawad!

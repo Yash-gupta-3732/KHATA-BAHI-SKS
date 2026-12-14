@@ -3,7 +3,6 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -18,6 +17,7 @@ import { DateField } from '@/components/DateField';
 import { Palette, Radii, Shadows, Spacing } from '@/constants/theme';
 import { useShopData } from '@/context/ShopDataContext';
 import { PAYMENT_MODE_OPTIONS, PaymentMode, SaleTransaction } from '@/types/khata';
+import { showAlert } from '@/utils/dialogs';
 import { formatDateDDMMMYYYY, formatINR, parsePositiveNumber } from '@/utils/format';
 
 export default function AddOrEditPaymentScreen() {
@@ -81,11 +81,11 @@ export default function AddOrEditPaymentScreen() {
 
   const handleSave = async () => {
     if (!selectedCustomerId) {
-      Alert.alert('Grahak Chunein', 'Pehle customer select karein.');
+      showAlert('Grahak Chunein', 'Pehle customer select karein.');
       return;
     }
     if (amount <= 0) {
-      Alert.alert('Zaroori', 'Jama rashi ₹0 se zyada daalein.');
+      showAlert('Zaroori', 'Jama rashi ₹0 se zyada daalein.');
       return;
     }
 
@@ -105,7 +105,7 @@ export default function AddOrEditPaymentScreen() {
       }
       router.back();
     } catch (err) {
-      Alert.alert('Save Error', err instanceof Error ? err.message : 'Payment failed');
+      showAlert('Save Error', err instanceof Error ? err.message : 'Payment failed');
     } finally {
       setSaving(false);
     }

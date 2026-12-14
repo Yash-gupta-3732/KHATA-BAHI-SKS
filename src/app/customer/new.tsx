@@ -3,7 +3,6 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -16,12 +15,13 @@ import {
 
 import { Palette, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useShopData } from '@/context/ShopDataContext';
+import { confirmAction, showAlert } from '@/utils/dialogs';
 import { isValidIndianPhone, normalizeVillage, sanitizeIndianPhone } from '@/utils/format';
 
 export default function AddOrEditCustomerScreen() {
   const router = useRouter();
   const { editId } = useLocalSearchParams<{ editId?: string }>();
-  const { customers, availableVillages, addCustomer, editCustomer } = useShopData();
+  const { customers, availableVillages, addCustomer, editCustomer, removeCustomer } = useShopData();
 
   const existing = editId ? customers.find((c) => c.id === editId) : undefined;
 
@@ -38,18 +38,39 @@ export default function AddOrEditCustomerScreen() {
   const village = draft.village ?? existing?.village ?? '';
   const phone = draft.phone ?? existing?.phone ?? '';
 
+  const handleDelete = () => {
+    if (!existing) return;
+    confirmAction({
+      title: 'Delete Grahak?',
+      message: `Kya aap "${existing.name}" aur unka poora Saman + Jama hisab delete karna chahte hain?`,
+      confirmText: 'Delete Grahak',
+      destructive: true,
+      onConfirm: async () => {
+        setSaving(true);
+        try {
+          await removeCustomer(existing.id);
+          router.replace('/(tabs)/khata');
+        } catch (err) {
+          showAlert('Delete Error', err instanceof Error ? err.message : 'Delete failed');
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
+  };
+
   const handleSave = async () => {
     if (!name.trim()) {
-      Alert.alert('Zaroori', 'Customer ka naam daalein.');
+      showAlert('Zaroori', 'Customer ka naam daalein.');
       return;
     }
     if (!village.trim()) {
-      Alert.alert('Zaroori', 'Customer ka Gaon / Village daalein.');
+      showAlert('Zaroori', 'Customer ka Gaon / Village daalein.');
       return;
     }
     const cleanPhone = sanitizeIndianPhone(phone);
     if (phone.trim() && !isValidIndianPhone(cleanPhone)) {
-      Alert.alert('Galat Phone', 'Kripya sahi 10-digit Indian mobile number daalein ya khaali chhodein.');
+      showAlert('Galat Phone', 'Kripya sahi 10-digit Indian mobile number daalein ya khaali chhodein.');
       return;
     }
 
@@ -69,7 +90,7 @@ export default function AddOrEditCustomerScreen() {
         router.replace({ pathname: '/customer/[id]', params: { id: newId } });
       }
     } catch (err) {
-      Alert.alert('Save Error', err instanceof Error ? err.message : 'Customer save failed');
+      showAlert('Save Error', err instanceof Error ? err.message : 'Customer save failed');
     } finally {
       setSaving(false);
     }
@@ -173,6 +194,19 @@ export default function AddOrEditCustomerScreen() {
             </>
           )}
         </Pressable>
+
+        {existing && (
+          <Pressable
+            onPress={handleDelete}
+            disabled={saving}
+            style={({ pressed }) => [
+              styles.deleteBtn,
+              pressed && { opacity: 0.85 },
+            ]}>
+            <Ionicons name="trash-outline" size={18} color={Palette.baakiRed} />
+            <Text style={styles.deleteBtnText}>Grahak Delete Karein</Text>
+          </Pressable>
+        )}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -286,5 +320,22 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: Palette.white,
+  },
+  deleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: Palette.baakiRedTint,
+    borderWidth: 1,
+    borderColor: '#F3B6B6',
+    borderRadius: Radii.md,
+    paddingVertical: 14,
+    marginTop: Spacing.md,
+  },
+  deleteBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: Palette.baakiRed,
   },
 });

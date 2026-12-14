@@ -6,9 +6,10 @@ import React, {
   useMemo,
   useState,
 } from 'react';
-import { Alert, Linking } from 'react-native';
+import { Linking } from 'react-native';
 
 import { useAuth } from '@/context/AuthContext';
+import { showAlert } from '@/utils/dialogs';
 import {
   CustomerInput,
   PaymentInput,
@@ -26,6 +27,7 @@ import {
   subscribeCustomerTransactions,
   subscribeCustomers,
   subscribeShopProfile,
+  syncCustomerDerivedMetadata,
   updateCustomerInfo,
   updateJamaPayment,
   updateSaleTransaction,
@@ -51,6 +53,7 @@ import {
   startOfDayMs,
   startOfMonthMs,
 } from '@/utils/format';
+import { computeCustomerTotalsFromLedger } from '@/utils/ledger';
 
 export const DEFAULT_KHATA_FILTER: KhataFilterState = {
   search: '',
@@ -79,8 +82,8 @@ function buildInitialDemoData(): {
         fatherName: 'Shri Ramashankar Verma',
         village: 'Ramnagar',
         phone: '9876543210',
-        totalBilled: 68500,
-        totalPaid: 35000,
+        totalBilled: 78500,
+        totalPaid: 45000,
         balanceDue: 33500,
         metalsPurchased: ['Gold'],
         hasOldExchange: true,
@@ -233,6 +236,7 @@ interface ShopDataContextValue {
   addPayment: (customerId: string, input: PaymentInput) => Promise<string>;
   editPayment: (customerId: string, paymentId: string, input: PaymentInput) => Promise<void>;
   removePayment: (customerId: string, paymentId: string) => Promise<void>;
+  reconcileCustomer: (customerId: string) => Promise<void>;
   subscribeLedgerForCustomer: (
     customerId: string,
     handlers: {
@@ -438,10 +442,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
       txs: SaleTransaction[],
       pays: JamaPayment[]
     ): Customer => {
-      const totalBilled = txs.reduce((s, t) => s + t.netPayable, 0);
-      const totalPaid =
-        txs.reduce((s, t) => s + t.initialPaid, 0) + pays.reduce((s, p) => s + p.amount, 0);
-      const balanceDue = totalBilled - totalPaid;
+      const { totalBilled, totalPaid, balanceDue } = computeCustomerTotalsFromLedger(txs, pays);
       const metals = Array.from(
         new Set(
           txs
@@ -752,6 +753,14 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
     [uid, isDemoMode, recomputeDemoCustomer]
   );
 
+  const reconcileCustomer = useCallback(
+    async (customerId: string) => {
+      if (!uid || isDemoMode) return;
+      await syncCustomerDerivedMetadata(uid, customerId);
+    },
+    [uid, isDemoMode]
+  );
+
   const subscribeLedgerForCustomer = useCallback(
     (
       customerId: string,
@@ -806,7 +815,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         if (options?.onMissingPhone) {
           options.onMissingPhone();
         } else {
-          Alert.alert(
+          showAlert(
             'Phone Number Missing',
             `${customer.name} ji ka 10-digit mobile number save karein WhatsApp reminder bhejne ke liye.`
           );
@@ -856,6 +865,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         addPayment,
         editPayment,
         removePayment,
+        reconcileCustomer,
         subscribeLedgerForCustomer,
         getAllBackupData,
         sendWhatsAppReminder,

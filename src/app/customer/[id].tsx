@@ -1,9 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Linking,
   Pressable,
   ScrollView,
@@ -16,7 +15,13 @@ import { Palette, Radii, Shadows, Spacing, Typography } from '@/constants/theme'
 import { useShopData } from '@/context/ShopDataContext';
 import { generateAndShareCustomerPdf } from '@/services/exportService';
 import { Customer, JamaPayment, SaleTransaction } from '@/types/khata';
+import { confirmAction, showAlert } from '@/utils/dialogs';
 import { formatDateDDMMMYYYY, formatINR, isValidIndianPhone } from '@/utils/format';
+import {
+  buildUnifiedJamaTimeline,
+  computeCustomerTotalsFromLedger,
+  computePerBillLiveStatus,
+} from '@/utils/ledger';
 
 export default function CustomerDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -25,6 +30,7 @@ export default function CustomerDetailScreen() {
     customers,
     shopProfile,
     subscribeLedgerForCustomer,
+    reconcileCustomer,
     removeCustomer,
     removeSale,
     removePayment,
@@ -35,8 +41,10 @@ export default function CustomerDetailScreen() {
   const [customer, setCustomer] = useState<Customer | null>(cachedCustomer);
   const [transactions, setTransactions] = useState<SaleTransaction[]>([]);
   const [payments, setPayments] = useState<JamaPayment[]>([]);
+  const [ledgerLoaded, setLedgerLoaded] = useState(false);
   const [activeTab, setActiveTab] = useState<'bills' | 'jama'>('bills');
   const [generatingPdf, setGeneratingPdf] = useState(false);
+  const reconciledKeyRef = useRef<string>('');
 
   useEffect(() => {
     if (!id) return;
@@ -44,53 +52,52 @@ export default function CustomerDetailScreen() {
       onCustomer: (c) => {
         if (c) setCustomer(c);
       },
-      onTransactions: setTransactions,
-      onPayments: setPayments,
+      onTransactions: (txs) => {
+        setTransactions(txs);
+        setLedgerLoaded(true);
+      },
+      onPayments: (pays) => {
+        setPayments(pays);
+        setLedgerLoaded(true);
+      },
     });
   }, [id, subscribeLedgerForCustomer]);
 
-  const txMap = useMemo(() => new Map(transactions.map((t) => [t.id, t])), [transactions]);
+  const liveTotals = useMemo(
+    () => computeCustomerTotalsFromLedger(transactions, payments),
+    [transactions, payments]
+  );
 
-  // Compute chronological running balance after each installment payment
-  const paymentsWithRunningBalance = useMemo(() => {
-    type TimelineEvent =
-      | { kind: 'sale'; date: number; createdAt: number; sale: SaleTransaction }
-      | { kind: 'pay'; date: number; createdAt: number; payment: JamaPayment };
+  // Use real-time computed totals once ledger streams in, falling back to customer doc
+  const displayBilled = ledgerLoaded ? liveTotals.totalBilled : customer?.totalBilled ?? 0;
+  const displayPaid = ledgerLoaded ? liveTotals.totalPaid : customer?.totalPaid ?? 0;
+  const displayBaaki = ledgerLoaded ? liveTotals.balanceDue : customer?.balanceDue ?? 0;
 
-    const events: TimelineEvent[] = [
-      ...transactions.map((s) => ({
-        kind: 'sale' as const,
-        date: s.date,
-        createdAt: s.createdAt,
-        sale: s,
-      })),
-      ...payments.map((p) => ({
-        kind: 'pay' as const,
-        date: p.date,
-        createdAt: p.createdAt,
-        payment: p,
-      })),
-    ];
-
-    events.sort((a, b) => a.date - b.date || a.createdAt - b.createdAt);
-
-    let runningBaaki = 0;
-    const balanceAfterPaymentId = new Map<string, number>();
-
-    for (const ev of events) {
-      if (ev.kind === 'sale') {
-        runningBaaki += ev.sale.netPayable - ev.sale.initialPaid;
-      } else {
-        runningBaaki -= ev.payment.amount;
-        balanceAfterPaymentId.set(ev.payment.id, Math.round(runningBaaki * 100) / 100);
+  // Auto-sync older Firestore customer summaries to the Original Bill + Exchange-as-Jama formula
+  useEffect(() => {
+    if (!customer || !ledgerLoaded) return;
+    if (
+      Math.abs(customer.totalBilled - liveTotals.totalBilled) > 0.01 ||
+      Math.abs(customer.totalPaid - liveTotals.totalPaid) > 0.01 ||
+      Math.abs(customer.balanceDue - liveTotals.balanceDue) > 0.01
+    ) {
+      const key = `${customer.id}:${liveTotals.totalBilled}:${liveTotals.totalPaid}`;
+      if (reconciledKeyRef.current !== key) {
+        reconciledKeyRef.current = key;
+        void reconcileCustomer(customer.id);
       }
     }
+  }, [customer, ledgerLoaded, liveTotals, reconcileCustomer]);
 
-    return payments.map((p) => ({
-      payment: p,
-      runningBaakiAfter: balanceAfterPaymentId.get(p.id) ?? 0,
-    }));
-  }, [transactions, payments]);
+  const perBillStatus = useMemo(
+    () => computePerBillLiveStatus(transactions, payments),
+    [transactions, payments]
+  );
+
+  const jamaTimeline = useMemo(
+    () => buildUnifiedJamaTimeline(transactions, payments),
+    [transactions, payments]
+  );
 
   const latestSaleLabel = useMemo(() => {
     if (transactions.length === 0) return undefined;
@@ -109,18 +116,26 @@ export default function CustomerDetailScreen() {
 
   const handleCall = () => {
     if (!isValidIndianPhone(customer.phone)) {
-      Alert.alert('Phone Missing', 'Is grahak ka phone number add karein.');
+      showAlert('Phone Missing', 'Is grahak ka phone number add karein.');
       return;
     }
     void Linking.openURL(`tel:+91${customer.phone}`);
   };
 
   const handleWhatsApp = () => {
-    void sendWhatsAppReminder(customer, {
-      latestItemOverride: latestSaleLabel,
-      onMissingPhone: () =>
-        router.push({ pathname: '/customer/new', params: { editId: customer.id } }),
-    });
+    void sendWhatsAppReminder(
+      {
+        ...customer,
+        totalBilled: displayBilled,
+        totalPaid: displayPaid,
+        balanceDue: displayBaaki,
+      },
+      {
+        latestItemOverride: latestSaleLabel,
+        onMissingPhone: () =>
+          router.push({ pathname: '/customer/new', params: { editId: customer.id } }),
+      }
+    );
   };
 
   const handlePdfSlip = async () => {
@@ -128,74 +143,59 @@ export default function CustomerDetailScreen() {
     try {
       await generateAndShareCustomerPdf(customer, transactions, payments, shopProfile);
     } catch (err) {
-      Alert.alert('PDF Error', err instanceof Error ? err.message : 'Could not generate PDF');
+      showAlert('PDF Error', err instanceof Error ? err.message : 'Could not generate PDF');
     } finally {
       setGeneratingPdf(false);
     }
   };
 
   const handleDeleteCustomer = () => {
-    Alert.alert(
-      'Delete Customer?',
-      `Kya aap "${customer.name}" aur unka poora Saman + Jama hisab delete karna chahte hain?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await removeCustomer(customer.id);
-              router.back();
-            } catch (err) {
-              Alert.alert('Delete Error', err instanceof Error ? err.message : 'Failed');
-            }
-          },
-        },
-      ]
-    );
+    confirmAction({
+      title: 'Delete Grahak?',
+      message: `Kya aap "${customer.name}" aur unka poora Saman + Jama hisab hamesha ke liye delete karna chahte hain?`,
+      confirmText: 'Delete',
+      destructive: true,
+      onConfirm: async () => {
+        try {
+          await removeCustomer(customer.id);
+          router.replace('/(tabs)/khata');
+        } catch (err) {
+          showAlert('Delete Error', err instanceof Error ? err.message : 'Failed');
+        }
+      },
+    });
   };
 
   const handleDeleteSale = (tx: SaleTransaction) => {
-    Alert.alert(
-      'Delete Bill Entry?',
-      `"${tx.itemName}" (${formatINR(tx.netPayable)}) hatane par customer totals automatic update ho jayenge.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await removeSale(customer.id, tx.id);
-            } catch (err) {
-              Alert.alert('Error', err instanceof Error ? err.message : 'Delete failed');
-            }
-          },
-        },
-      ]
-    );
+    confirmAction({
+      title: 'Delete Bill Entry?',
+      message: `"${tx.itemName}" (${formatINR(tx.netPayable)}) hatane par customer totals automatic update ho jayenge.`,
+      confirmText: 'Delete',
+      destructive: true,
+      onConfirm: async () => {
+        try {
+          await removeSale(customer.id, tx.id);
+        } catch (err) {
+          showAlert('Error', err instanceof Error ? err.message : 'Delete failed');
+        }
+      },
+    });
   };
 
   const handleDeletePayment = (pay: JamaPayment) => {
-    Alert.alert(
-      'Delete Jama Entry?',
-      `${formatINR(pay.amount)} (${formatDateDDMMMYYYY(pay.date)}) delete karne par Baaki automatic recalculate hogi.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await removePayment(customer.id, pay.id);
-            } catch (err) {
-              Alert.alert('Error', err instanceof Error ? err.message : 'Delete failed');
-            }
-          },
-        },
-      ]
-    );
+    confirmAction({
+      title: 'Delete Jama Entry?',
+      message: `${formatINR(pay.amount)} (${formatDateDDMMMYYYY(pay.date)}) delete karne par Baaki automatic recalculate hogi.`,
+      confirmText: 'Delete',
+      destructive: true,
+      onConfirm: async () => {
+        try {
+          await removePayment(customer.id, pay.id);
+        } catch (err) {
+          showAlert('Error', err instanceof Error ? err.message : 'Delete failed');
+        }
+      },
+    });
   };
 
   return (
@@ -259,13 +259,13 @@ export default function CustomerDetailScreen() {
           <View style={styles.metricStrip}>
             <View style={styles.metricBox}>
               <Text style={styles.metricLabel}>Total Bill</Text>
-              <Text style={styles.metricVal}>{formatINR(customer.totalBilled)}</Text>
+              <Text style={styles.metricVal}>{formatINR(displayBilled)}</Text>
             </View>
             <View style={styles.metricDivider} />
             <View style={styles.metricBox}>
               <Text style={styles.metricLabel}>Total Jama</Text>
               <Text style={[styles.metricVal, styles.greenText]}>
-                {formatINR(customer.totalPaid)}
+                {formatINR(displayPaid)}
               </Text>
             </View>
             <View style={styles.metricDivider} />
@@ -274,9 +274,9 @@ export default function CustomerDetailScreen() {
               <Text
                 style={[
                   styles.metricVal,
-                  customer.balanceDue > 0 ? styles.redText : styles.greenText,
+                  displayBaaki > 0 ? styles.redText : styles.greenText,
                 ]}>
-                {formatINR(customer.balanceDue)}
+                {formatINR(displayBaaki)}
               </Text>
             </View>
           </View>
@@ -344,7 +344,7 @@ export default function CustomerDetailScreen() {
                 styles.segmentTabText,
                 activeTab === 'jama' && styles.segmentTabTextActive,
               ]}>
-              Jama History ({payments.length})
+              Jama History ({jamaTimeline.length})
             </Text>
           </Pressable>
         </View>
@@ -360,142 +360,145 @@ export default function CustomerDetailScreen() {
               </Text>
             </View>
           ) : (
-            transactions.map((tx) => (
-              <View key={tx.id} style={styles.ledgerCard}>
-                <View style={styles.ledgerTop}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.ledgerDate}>{formatDateDDMMMYYYY(tx.date)}</Text>
-                    <Text style={styles.itemTitle}>{tx.itemName}</Text>
+            transactions.map((tx) => {
+              const billStatus = perBillStatus.get(tx.id);
+              const totalJamaOnBill =
+                billStatus?.totalJamaOnBill ?? tx.initialPaid + tx.oldExchangeAmount;
+              const liveBaaki =
+                billStatus?.liveBaaki ??
+                tx.totalAmount - (tx.initialPaid + tx.oldExchangeAmount);
+
+              return (
+                <View key={tx.id} style={styles.ledgerCard}>
+                  <View style={styles.ledgerTop}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.ledgerDate}>{formatDateDDMMMYYYY(tx.date)}</Text>
+                      <Text style={styles.itemTitle}>{tx.itemName}</Text>
+                    </View>
+                    <View style={styles.cardIcons}>
+                      <Pressable
+                        onPress={() =>
+                          router.push({
+                            pathname: '/transaction/add',
+                            params: { customerId: customer.id, txId: tx.id },
+                          })
+                        }
+                        hitSlop={8}>
+                        <Ionicons name="create-outline" size={18} color={Palette.maroon} />
+                      </Pressable>
+                      <Pressable onPress={() => handleDeleteSale(tx)} hitSlop={8}>
+                        <Ionicons name="trash-outline" size={18} color={Palette.baakiRed} />
+                      </Pressable>
+                    </View>
                   </View>
-                  <View style={styles.cardIcons}>
-                    <Pressable
-                      onPress={() =>
-                        router.push({
-                          pathname: '/transaction/add',
-                          params: { customerId: customer.id, txId: tx.id },
-                        })
-                      }
-                      hitSlop={8}>
-                      <Ionicons name="create-outline" size={18} color={Palette.maroon} />
-                    </Pressable>
-                    <Pressable onPress={() => handleDeleteSale(tx)} hitSlop={8}>
-                      <Ionicons name="trash-outline" size={18} color={Palette.baakiRed} />
-                    </Pressable>
+
+                  {(tx.metalPurity || tx.weightGrams || tx.oldExchangeAmount > 0) && (
+                    <View style={styles.badgesWrap}>
+                      {tx.metalPurity && (
+                        <View style={styles.goldTag}>
+                          <Text style={styles.goldTagText}>{tx.metalPurity}</Text>
+                        </View>
+                      )}
+                      {tx.weightGrams !== null && (
+                        <View style={styles.neutralTag}>
+                          <Text style={styles.neutralTagText}>{tx.weightGrams} g</Text>
+                        </View>
+                      )}
+                      {tx.oldExchangeAmount > 0 && (
+                        <View style={styles.exchangeTag}>
+                          <Text style={styles.exchangeTagText}>
+                            Old Exch (Jama): +{formatINR(tx.oldExchangeAmount)}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                  )}
+
+                  {tx.oldExchangeDetails ? (
+                    <Text style={styles.noteLine}>Exchange: {tx.oldExchangeDetails}</Text>
+                  ) : null}
+                  {tx.notes ? <Text style={styles.noteLine}>Note: {tx.notes}</Text> : null}
+
+                  <View style={styles.txNumbersRow}>
+                    <View>
+                      <Text style={styles.txNumLabel}>Total Bill</Text>
+                      <Text style={styles.txNumVal}>{formatINR(tx.totalAmount)}</Text>
+                    </View>
+                    <View>
+                      <Text style={styles.txNumLabel}>Total Jama</Text>
+                      <Text style={[styles.txNumVal, styles.greenText]}>
+                        {formatINR(totalJamaOnBill)}
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={styles.txNumLabel}>Updated Baaki</Text>
+                      <Text
+                        style={[
+                          styles.txNumVal,
+                          liveBaaki > 0 ? styles.redText : styles.greenText,
+                        ]}>
+                        {formatINR(liveBaaki)}
+                      </Text>
+                    </View>
                   </View>
                 </View>
-
-                {(tx.metalPurity || tx.weightGrams || tx.oldExchangeAmount > 0) && (
-                  <View style={styles.badgesWrap}>
-                    {tx.metalPurity && (
-                      <View style={styles.goldTag}>
-                        <Text style={styles.goldTagText}>{tx.metalPurity}</Text>
-                      </View>
-                    )}
-                    {tx.weightGrams !== null && (
-                      <View style={styles.neutralTag}>
-                        <Text style={styles.neutralTagText}>{tx.weightGrams} g</Text>
-                      </View>
-                    )}
-                    {tx.oldExchangeAmount > 0 && (
-                      <View style={styles.exchangeTag}>
-                        <Text style={styles.exchangeTagText}>
-                          Old Exch: -{formatINR(tx.oldExchangeAmount)}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-                )}
-
-                {tx.oldExchangeDetails ? (
-                  <Text style={styles.noteLine}>Exchange: {tx.oldExchangeDetails}</Text>
-                ) : null}
-                {tx.notes ? <Text style={styles.noteLine}>Note: {tx.notes}</Text> : null}
-
-                <View style={styles.txNumbersRow}>
-                  <View>
-                    <Text style={styles.txNumLabel}>Net Bill</Text>
-                    <Text style={styles.txNumVal}>{formatINR(tx.netPayable)}</Text>
-                  </View>
-                  <View>
-                    <Text style={styles.txNumLabel}>Initial Jama</Text>
-                    <Text style={[styles.txNumVal, styles.greenText]}>
-                      {formatINR(tx.initialPaid)}
-                    </Text>
-                  </View>
-                  <View style={{ alignItems: 'flex-end' }}>
-                    <Text style={styles.txNumLabel}>Baaki at Purchase</Text>
-                    <Text
-                      style={[
-                        styles.txNumVal,
-                        tx.balanceAtPurchase > 0 ? styles.redText : styles.greenText,
-                      ]}>
-                      {formatINR(tx.balanceAtPurchase)}
-                    </Text>
-                  </View>
-                </View>
-              </View>
-            ))
+              );
+            })
           )
-        ) : paymentsWithRunningBalance.length === 0 ? (
+        ) : jamaTimeline.length === 0 ? (
           <View style={styles.emptyCard}>
             <Ionicons name="cash-outline" size={34} color={Palette.jamaGreen} />
-            <Text style={styles.emptyTitle}>Koi Alag Jama Entry Nahi</Text>
+            <Text style={styles.emptyTitle}>Koi Jama Entry Nahi</Text>
             <Text style={styles.emptySub}>
               Installments darj karne ke liye `+ Paisa Jama` par tap karein.
             </Text>
           </View>
         ) : (
-          paymentsWithRunningBalance.map(({ payment, runningBaakiAfter }) => {
-            const linkedSale = payment.linkedTxId ? txMap.get(payment.linkedTxId) : undefined;
-            return (
-              <View key={payment.id} style={styles.ledgerCard}>
-                <View style={styles.ledgerTop}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.ledgerDate}>{formatDateDDMMMYYYY(payment.date)}</Text>
-                    <View style={styles.jamaTitleRow}>
-                      <Text style={styles.jamaAmount}>{formatINR(payment.amount)}</Text>
-                      <View style={styles.modeTag}>
-                        <Text style={styles.modeTagText}>{payment.mode}</Text>
-                      </View>
+          jamaTimeline.map((entry) => (
+            <View key={entry.id} style={styles.ledgerCard}>
+              <View style={styles.ledgerTop}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.ledgerDate}>{formatDateDDMMMYYYY(entry.date)}</Text>
+                  <View style={styles.jamaTitleRow}>
+                    <Text style={styles.jamaAmount}>{formatINR(entry.amount)}</Text>
+                    <View style={styles.modeTag}>
+                      <Text style={styles.modeTagText}>{entry.modeLabel}</Text>
                     </View>
                   </View>
+                </View>
+                {entry.payment ? (
                   <View style={styles.cardIcons}>
                     <Pressable
                       onPress={() =>
                         router.push({
                           pathname: '/payment/add',
-                          params: { customerId: customer.id, paymentId: payment.id },
+                          params: { customerId: customer.id, paymentId: entry.payment!.id },
                         })
                       }
                       hitSlop={8}>
                       <Ionicons name="create-outline" size={18} color={Palette.maroon} />
                     </Pressable>
-                    <Pressable onPress={() => handleDeletePayment(payment)} hitSlop={8}>
+                    <Pressable onPress={() => handleDeletePayment(entry.payment!)} hitSlop={8}>
                       <Ionicons name="trash-outline" size={18} color={Palette.baakiRed} />
                     </Pressable>
                   </View>
-                </View>
-
-                {linkedSale && (
-                  <Text style={styles.linkedBillText}>
-                    Against Bill: {linkedSale.itemName} ({formatDateDDMMMYYYY(linkedSale.date)})
-                  </Text>
-                )}
-                {payment.notes ? <Text style={styles.noteLine}>{payment.notes}</Text> : null}
-
-                <View style={styles.runningRow}>
-                  <Text style={styles.runningLabel}>Running Baaki after this Jama:</Text>
-                  <Text
-                    style={[
-                      styles.runningVal,
-                      runningBaakiAfter > 0 ? styles.redText : styles.greenText,
-                    ]}>
-                    {formatINR(runningBaakiAfter)}
-                  </Text>
-                </View>
+                ) : null}
               </View>
-            );
-          })
+
+              <Text style={styles.linkedBillText}>{entry.detail}</Text>
+
+              <View style={styles.runningRow}>
+                <Text style={styles.runningLabel}>Updated Baaki after this Jama:</Text>
+                <Text
+                  style={[
+                    styles.runningVal,
+                    entry.runningBaakiAfter > 0 ? styles.redText : styles.greenText,
+                  ]}>
+                  {formatINR(entry.runningBaakiAfter)}
+                </Text>
+              </View>
+            </View>
+          ))
         )}
       </ScrollView>
     </View>

@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -20,6 +19,7 @@ import {
   exportFullLedgerCsvBackup,
   generateAndShareMarketPdf,
 } from '@/services/exportService';
+import { confirmAction, showAlert } from '@/utils/dialogs';
 import { DEFAULT_WHATSAPP_TEMPLATE } from '@/types/khata';
 
 const TEMPLATE_TOKENS = [
@@ -72,9 +72,9 @@ export default function SettingsScreen() {
         whatsappTemplate,
       });
       setDraft({});
-      Alert.alert('Saved', 'Shop profile & WhatsApp template save ho gaya!');
+      showAlert('Saved', 'Shop profile & WhatsApp template save ho gaya!');
     } catch (err) {
-      Alert.alert('Error', err instanceof Error ? err.message : 'Save failed');
+      showAlert('Error', err instanceof Error ? err.message : 'Save failed');
     } finally {
       setSavingProfile(false);
     }
@@ -85,7 +85,7 @@ export default function SettingsScreen() {
     try {
       await exportCustomersCsvBackup(customers);
     } catch (err) {
-      Alert.alert('Export Error', err instanceof Error ? err.message : 'CSV export failed');
+      showAlert('Export Error', err instanceof Error ? err.message : 'CSV export failed');
     } finally {
       setExportingType(null);
     }
@@ -97,7 +97,7 @@ export default function SettingsScreen() {
       const data = await getAllBackupData();
       await exportFullLedgerCsvBackup(data.customers, data.transactions, data.payments);
     } catch (err) {
-      Alert.alert('Export Error', err instanceof Error ? err.message : 'Full backup failed');
+      showAlert('Export Error', err instanceof Error ? err.message : 'Full backup failed');
     } finally {
       setExportingType(null);
     }
@@ -108,7 +108,7 @@ export default function SettingsScreen() {
     try {
       await generateAndShareMarketPdf(customers, villageSummaries, shopProfile);
     } catch (err) {
-      Alert.alert('PDF Error', err instanceof Error ? err.message : 'PDF export failed');
+      showAlert('PDF Error', err instanceof Error ? err.message : 'PDF export failed');
     } finally {
       setExportingType(null);
     }
@@ -116,36 +116,38 @@ export default function SettingsScreen() {
 
   const handleSavePin = async () => {
     if (!/^\d{4}$/.test(newPin)) {
-      Alert.alert('Invalid PIN', '4 digits (0-9) ka PIN daalein.');
+      showAlert('Invalid PIN', '4 digits (0-9) ka PIN daalein.');
       return;
     }
     if (newPin !== confirmPin) {
-      Alert.alert('Mismatch', 'Dono PIN match nahi kar rahe.');
+      showAlert('Mismatch', 'Dono PIN match nahi kar rahe.');
       return;
     }
     await enablePin(newPin);
     setPinModalVisible(false);
     setNewPin('');
     setConfirmPin('');
-    Alert.alert('PIN Enabled', '4-digit Quick App PIN lock chalu ho gaya hai.');
+    showAlert('PIN Enabled', '4-digit Quick App PIN lock chalu ho gaya hai.');
   };
 
   const handleDisablePin = () => {
-    Alert.alert('Disable PIN Lock?', 'Kya aap 4-digit Quick App PIN hatana chahte hain?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Disable',
-        style: 'destructive',
-        onPress: () => void disablePin(),
-      },
-    ]);
+    confirmAction({
+      title: 'Disable PIN Lock?',
+      message: 'Kya aap 4-digit Quick App PIN hatana chahte hain?',
+      confirmText: 'Disable',
+      destructive: true,
+      onConfirm: () => disablePin(),
+    });
   };
 
   const handleSignOut = () => {
-    Alert.alert('Sign Out?', 'Account se sign out karein?', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign Out', style: 'destructive', onPress: () => void signOut() },
-    ]);
+    confirmAction({
+      title: 'Sign Out?',
+      message: 'Account se sign out karein?',
+      confirmText: 'Sign Out',
+      destructive: true,
+      onConfirm: () => signOut(),
+    });
   };
 
   return (
