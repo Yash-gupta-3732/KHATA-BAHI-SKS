@@ -1,6 +1,5 @@
 import {
   User,
-  createUserWithEmailAndPassword,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
@@ -8,7 +7,7 @@ import {
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 
-import { getFirebaseAuth, isFirebaseConfigured } from '@/config/firebase';
+import { allowedShopEmail, getFirebaseAuth, isFirebaseConfigured } from '@/config/firebase';
 import { clearAppPin, getAppPin, setAppPin, verifyAppPin } from '@/services/pinService';
 
 interface AuthContextValue {
@@ -19,7 +18,6 @@ interface AuthContextValue {
   isPinEnabled: boolean;
   isPinLocked: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   enterDemoMode: () => void;
   unlockWithPin: (pin: string) => Promise<boolean>;
@@ -49,6 +47,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const auth = getFirebaseAuth();
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      if (
+        nextUser &&
+        allowedShopEmail &&
+        (nextUser.email || '').trim().toLowerCase() !== allowedShopEmail
+      ) {
+        await firebaseSignOut(auth);
+        setUser(null);
+        setIsPinEnabled(false);
+        setIsPinLocked(false);
+        setIsLoading(false);
+        return;
+      }
+
       setUser(nextUser);
       if (nextUser) {
         setIsDemoMode(false);
@@ -88,18 +99,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         'Firebase is not configured yet. Add EXPO_PUBLIC_FIREBASE_* keys to .env or use Demo Preview.'
       );
     }
-    const auth = getFirebaseAuth();
-    await signInWithEmailAndPassword(auth, email.trim(), password);
-  }, []);
-
-  const signUp = useCallback(async (email: string, password: string) => {
-    if (!isFirebaseConfigured) {
-      throw new Error(
-        'Firebase is not configured yet. Add EXPO_PUBLIC_FIREBASE_* keys to .env or use Demo Preview.'
-      );
+    const cleanEmail = email.trim();
+    if (allowedShopEmail && cleanEmail.toLowerCase() !== allowedShopEmail) {
+      throw new Error('Sirf authorized Official Shop ID se hi login ho sakta hai.');
     }
     const auth = getFirebaseAuth();
-    await createUserWithEmailAndPassword(auth, email.trim(), password);
+    await signInWithEmailAndPassword(auth, cleanEmail, password);
   }, []);
 
   const signOut = useCallback(async () => {
@@ -167,7 +172,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isPinEnabled,
         isPinLocked,
         signIn,
-        signUp,
         signOut,
         enterDemoMode,
         unlockWithPin,

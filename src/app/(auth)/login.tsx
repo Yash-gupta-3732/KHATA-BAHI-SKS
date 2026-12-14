@@ -16,70 +16,95 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { isFirebaseConfigured } from '@/config/firebase';
 import { Palette, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { clearAllOfflineCache } from '@/services/offlineCache';
 import { showAlert } from '@/utils/dialogs';
 
-function formatAuthError(err: unknown, mode: 'login' | 'register'): string {
+function formatAuthError(err: unknown): string {
   const code =
     err && typeof err === 'object' && 'code' in err
       ? String((err as { code?: unknown }).code || '')
       : '';
   switch (code) {
     case 'auth/invalid-email':
-      return 'Email address sahi format mein daalein (e.g., name@gmail.com).';
+      return 'Email address sahi format mein daalein.';
     case 'auth/weak-password':
       return 'Password kam se kam 6 characters ka hona chahiye.';
-    case 'auth/email-already-in-use':
-      return 'Ye email pehle se registered hai — upar "Shop Login" tab se sign in karein.';
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
-      return mode === 'login'
-        ? 'Email ya password galat hai — ya agar naya account banana hai toh upar "Create Account" tab chunein.'
-        : 'Account create nahi ho saka — email aur password check karein.';
+      return 'Official Shop ID ya password galat hai.';
     case 'auth/too-many-requests':
       return 'Bahut zyada koshish ki gayi — kuch der baad dobara try karein.';
     case 'auth/network-request-failed':
       return 'Internet connection check karein aur dobara try karein.';
     default:
-      return err instanceof Error ? err.message : 'Authentication failed';
+      return err instanceof Error ? err.message : 'Login failed';
   }
 }
 
 export default function LoginScreen() {
-  const { signIn, signUp, enterDemoMode } = useAuth();
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const { signIn, signOut, enterDemoMode } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  const handleClearPreviousCredentials = async () => {
+    setClearing(true);
+    try {
+      await signOut().catch(() => undefined);
+      await clearAllOfflineCache();
+
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        try {
+          Object.keys(window.localStorage || {}).forEach((k) => {
+            if (k.startsWith('khata_bahi:') || k.startsWith('firebase:')) {
+              window.localStorage.removeItem(k);
+            }
+          });
+          Object.keys(window.sessionStorage || {}).forEach((k) => {
+            if (k.startsWith('khata_bahi:') || k.startsWith('firebase:')) {
+              window.sessionStorage.removeItem(k);
+            }
+          });
+          if (typeof window.indexedDB !== 'undefined') {
+            window.indexedDB.deleteDatabase('firebaseLocalStorageDb');
+          }
+        } catch {
+          // Ignore browser storage restrictions
+        }
+      }
+
+      setEmail('');
+      setPassword('');
+      setErrorMsg('');
+      showAlert(
+        'Credentials & Cache Cleared',
+        'Pichla saved session aur local cache hata diya gaya hai. Ab apni official Shop ID se login karein.'
+      );
+    } finally {
+      setClearing(false);
+    }
+  };
 
   const handleSubmit = async () => {
     setErrorMsg('');
     if (!email.trim() || !password) {
-      const msg = 'Kripya email aur password dono daalein.';
-      setErrorMsg(msg);
-      showAlert('Zaroori Jankari', msg);
+      setErrorMsg('Kripya Shop Email aur password dono daalein.');
       return;
     }
     if (password.length < 6) {
-      const msg = 'Password kam se kam 6 characters ka hona chahiye (jaise: 123456).';
-      setErrorMsg(msg);
-      showAlert('Kamzor Password', msg);
+      setErrorMsg('Password kam se kam 6 characters ka hona chahiye.');
       return;
     }
 
     setSubmitting(true);
     try {
-      if (mode === 'login') {
-        await signIn(email, password);
-      } else {
-        await signUp(email, password);
-      }
+      await signIn(email, password);
     } catch (err) {
-      const msg = formatAuthError(err, mode);
-      setErrorMsg(msg);
-      showAlert('Authentication Error', msg);
+      setErrorMsg(formatAuthError(err));
     } finally {
       setSubmitting(false);
     }
@@ -124,31 +149,18 @@ export default function LoginScreen() {
           )}
 
           <View style={styles.card}>
-            <View style={styles.segmentRow}>
-              <Pressable
-                onPress={() => {
-                  setMode('login');
-                  setErrorMsg('');
-                }}
-                style={[styles.segmentBtn, mode === 'login' && styles.segmentBtnActive]}>
-                <Text style={[styles.segmentText, mode === 'login' && styles.segmentTextActive]}>
-                  Shop Login
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  setMode('register');
-                  setErrorMsg('');
-                }}
-                style={[styles.segmentBtn, mode === 'register' && styles.segmentBtnActive]}>
-                <Text
-                  style={[styles.segmentText, mode === 'register' && styles.segmentTextActive]}>
-                  Create Account
-                </Text>
-              </Pressable>
+            <View style={styles.singleShopHeader}>
+              <View style={styles.singleShopBadge}>
+                <Ionicons name="storefront-outline" size={16} color={Palette.maroon} />
+                <Text style={styles.singleShopTitle}>Official Shop Login</Text>
+              </View>
+              <Text style={styles.singleShopSub}>
+                Sirf authorized Official Shop ID se multiple devices par ek saath live sync login
+                chalaya ja sakta hai.
+              </Text>
             </View>
 
-            <Text style={styles.inputLabel}>Email Address</Text>
+            <Text style={styles.inputLabel}>Official Shop Email ID</Text>
             <View style={styles.inputBox}>
               <Ionicons name="mail-outline" size={18} color={Palette.textSecondary} />
               <TextInput
@@ -157,12 +169,26 @@ export default function LoginScreen() {
                   setEmail(t);
                   if (errorMsg) setErrorMsg('');
                 }}
-                placeholder="shop@suryajewellers.com"
+                placeholder="Enter Official Shop ID"
                 placeholderTextColor={Palette.textMuted}
                 autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="off"
+                textContentType="none"
+                importantForAutofill="no"
                 keyboardType="email-address"
                 style={styles.input}
               />
+              {email ? (
+                <Pressable
+                  onPress={() => {
+                    setEmail('');
+                    setErrorMsg('');
+                  }}
+                  hitSlop={8}>
+                  <Ionicons name="close-circle" size={18} color={Palette.textMuted} />
+                </Pressable>
+              ) : null}
             </View>
 
             <Text style={styles.inputLabel}>Password (minimum 6 characters)</Text>
@@ -176,6 +202,9 @@ export default function LoginScreen() {
                 }}
                 placeholder="Min 6 characters"
                 placeholderTextColor={Palette.textMuted}
+                autoComplete="off"
+                textContentType="none"
+                importantForAutofill="no"
                 secureTextEntry={!showPassword}
                 returnKeyType="done"
                 onSubmitEditing={() => void handleSubmit()}
@@ -210,11 +239,19 @@ export default function LoginScreen() {
               ) : (
                 <>
                   <Ionicons name="shield-checkmark-outline" size={18} color={Palette.goldLight} />
-                  <Text style={styles.submitText}>
-                    {mode === 'login' ? 'Khata Kholen (Sign In)' : 'Naya Khata Banayein'}
-                  </Text>
+                  <Text style={styles.submitText}>Khata Kholen (Sign In)</Text>
                 </>
               )}
+            </Pressable>
+
+            <Pressable
+              onPress={() => void handleClearPreviousCredentials()}
+              disabled={clearing}
+              style={styles.clearSessionBtn}>
+              <Ionicons name="refresh-outline" size={15} color={Palette.textSecondary} />
+              <Text style={styles.clearSessionText}>
+                {clearing ? 'Clearing...' : 'Pichla Saved Session / Cache Hatayein'}
+              </Text>
             </Pressable>
 
             {isFirebaseConfigured && (
@@ -337,29 +374,29 @@ const styles = StyleSheet.create({
     padding: Spacing.xl,
     ...Shadows.card,
   },
-  segmentRow: {
-    flexDirection: 'row',
+  singleShopHeader: {
     backgroundColor: Palette.ivorySurface,
+    borderWidth: 1,
+    borderColor: Palette.ivoryBorder,
     borderRadius: Radii.md,
-    padding: 4,
+    padding: Spacing.md,
     marginBottom: Spacing.lg,
   },
-  segmentBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: Radii.sm,
+  singleShopBadge: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 6,
+    marginBottom: 4,
   },
-  segmentBtnActive: {
-    backgroundColor: Palette.maroon,
+  singleShopTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: Palette.maroon,
   },
-  segmentText: {
-    fontSize: 13,
-    fontWeight: '700',
+  singleShopSub: {
+    fontSize: 12,
     color: Palette.textSecondary,
-  },
-  segmentTextActive: {
-    color: Palette.white,
+    lineHeight: 17,
   },
   inputLabel: {
     ...Typography.caption,
@@ -423,6 +460,23 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: Palette.white,
+  },
+  clearSessionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: Spacing.md,
+    paddingVertical: 9,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: Palette.ivoryBorder,
+    backgroundColor: Palette.ivoryBg,
+  },
+  clearSessionText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: Palette.textSecondary,
   },
   subtleDemoLink: {
     marginTop: Spacing.md,

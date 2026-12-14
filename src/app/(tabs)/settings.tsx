@@ -33,8 +33,7 @@ const TEMPLATE_TOKENS = [
 ];
 
 export default function SettingsScreen() {
-  const { user, isDemoMode, isPinEnabled, enablePin, disablePin, lockAppNow, signOut } =
-    useAuth();
+  const { isDemoMode, isPinEnabled, enablePin, disablePin, lockAppNow, signOut } = useAuth();
   const {
     customers,
     villageSummaries,
@@ -336,15 +335,15 @@ export default function SettingsScreen() {
       </View>
 
       {/* Account Info */}
-      <Text style={styles.sectionHeader}>Account</Text>
+      <Text style={styles.sectionHeader}>Shop Account & Multi-Device Sync</Text>
       <View style={styles.card}>
         <Text style={styles.actionTitle}>
-          {isDemoMode ? 'Offline Demo Preview Mode' : user?.email || 'Signed In'}
+          {isDemoMode ? 'Offline Demo Preview Mode' : 'Official Shop ID Connected (Hidden)'}
         </Text>
         <Text style={styles.actionSub}>
           {isDemoMode
             ? 'Local preview data (Firebase keys .env mein add karne par cloud sync chalu hoga).'
-            : 'Firebase Free Tier (Spark Plan) • Auto-sync enabled'}
+            : 'Auto-Login Saved (Stay Signed In) • Shop ID aur Password privacy ke liye hidden hain.'}
         </Text>
         <Pressable onPress={handleSignOut} style={styles.signOutBtn}>
           <Ionicons name="log-out-outline" size={18} color={Palette.baakiRed} />

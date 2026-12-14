@@ -80,3 +80,15 @@ export async function writeCachedLedger(
     // Ignore storage quota errors silently
   }
 }
+
+export async function clearAllOfflineCache(): Promise<void> {
+  try {
+    const allKeys = await AsyncStorage.getAllKeys();
+    const khataKeys = allKeys.filter((k) => k.startsWith('khata_bahi:'));
+    if (khataKeys.length > 0) {
+      await AsyncStorage.multiRemove(khataKeys);
+    }
+  } catch {
+    // Ignore storage clear errors
+  }
+}

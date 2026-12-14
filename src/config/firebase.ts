@@ -21,6 +21,8 @@ const firebaseConfig = {
   appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID || '',
 };
 
+export const allowedShopEmail = (process.env.EXPO_PUBLIC_SHOP_EMAIL || '').trim().toLowerCase();
+
 export const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey &&
     firebaseConfig.projectId &&
@@ -53,28 +55,76 @@ function ensureApp(): FirebaseApp {
   return appInstance;
 }
 
+function createAsyncStoragePersistence(): FirebaseAuthModule.Persistence {
+  class AsyncStoragePersistence {
+    static type = 'LOCAL' as const;
+    readonly type = 'LOCAL' as const;
+
+    async _isAvailable(): Promise<boolean> {
+      try {
+        const probeKey = '__firebase_auth_probe__';
+        await AsyncStorage.setItem(probeKey, '1');
+        await AsyncStorage.removeItem(probeKey);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    _set(key: string, value: unknown): Promise<void> {
+      return AsyncStorage.setItem(key, JSON.stringify(value));
+    }
+
+    async _get<T>(key: string): Promise<T | null> {
+      const raw = await AsyncStorage.getItem(key);
+      return raw ? (JSON.parse(raw) as T) : null;
+    }
+
+    _remove(key: string): Promise<void> {
+      return AsyncStorage.removeItem(key);
+    }
+
+    _addListener(): void {}
+    _removeListener(): void {}
+  }
+
+  return AsyncStoragePersistence as unknown as FirebaseAuthModule.Persistence;
+}
+
 export function getFirebaseAuth(): Auth {
   if (authInstance) return authInstance;
   const app = ensureApp();
 
   if (Platform.OS === 'web') {
-    authInstance = getAuth(app);
+    try {
+      authInstance = initializeAuth(app, {
+        persistence: [
+          FirebaseAuthModule.indexedDBLocalPersistence,
+          FirebaseAuthModule.browserLocalPersistence,
+        ],
+      });
+    } catch {
+      authInstance = getAuth(app);
+      void FirebaseAuthModule.setPersistence(
+        authInstance,
+        FirebaseAuthModule.browserLocalPersistence
+      ).catch(() => undefined);
+    }
     return authInstance;
   }
 
   try {
-    // At runtime in Metro, firebase/auth resolves to @firebase/auth's react-native bundle
-    // which exports getReactNativePersistence.
+    // Prefer native getReactNativePersistence when Metro resolves @firebase/auth RN build,
+    // and fall back to an equivalent AsyncStorage adapter if needed so login always persists.
     const rnAuthModule = FirebaseAuthModule as typeof FirebaseAuthModule & {
       getReactNativePersistence?: (storage: typeof AsyncStorage) => FirebaseAuthModule.Persistence;
     };
-    if (typeof rnAuthModule.getReactNativePersistence === 'function') {
-      authInstance = initializeAuth(app, {
-        persistence: rnAuthModule.getReactNativePersistence(AsyncStorage),
-      });
-    } else {
-      authInstance = getAuth(app);
-    }
+    const persistence =
+      typeof rnAuthModule.getReactNativePersistence === 'function'
+        ? rnAuthModule.getReactNativePersistence(AsyncStorage)
+        : createAsyncStoragePersistence();
+
+    authInstance = initializeAuth(app, { persistence });
   } catch {
     authInstance = getAuth(app);
   }
