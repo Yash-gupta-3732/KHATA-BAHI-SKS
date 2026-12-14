@@ -1,0 +1,290 @@
+import { Ionicons } from '@expo/vector-icons';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+
+import { Palette, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
+import { useShopData } from '@/context/ShopDataContext';
+import { isValidIndianPhone, normalizeVillage, sanitizeIndianPhone } from '@/utils/format';
+
+export default function AddOrEditCustomerScreen() {
+  const router = useRouter();
+  const { editId } = useLocalSearchParams<{ editId?: string }>();
+  const { customers, availableVillages, addCustomer, editCustomer } = useShopData();
+
+  const existing = editId ? customers.find((c) => c.id === editId) : undefined;
+
+  const [draft, setDraft] = useState<{
+    name?: string;
+    fatherName?: string;
+    village?: string;
+    phone?: string;
+  }>({});
+  const [saving, setSaving] = useState(false);
+
+  const name = draft.name ?? existing?.name ?? '';
+  const fatherName = draft.fatherName ?? existing?.fatherName ?? '';
+  const village = draft.village ?? existing?.village ?? '';
+  const phone = draft.phone ?? existing?.phone ?? '';
+
+  const handleSave = async () => {
+    if (!name.trim()) {
+      Alert.alert('Zaroori', 'Customer ka naam daalein.');
+      return;
+    }
+    if (!village.trim()) {
+      Alert.alert('Zaroori', 'Customer ka Gaon / Village daalein.');
+      return;
+    }
+    const cleanPhone = sanitizeIndianPhone(phone);
+    if (phone.trim() && !isValidIndianPhone(cleanPhone)) {
+      Alert.alert('Galat Phone', 'Kripya sahi 10-digit Indian mobile number daalein ya khaali chhodein.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const payload = {
+        name: name.trim(),
+        fatherName: fatherName.trim(),
+        village: normalizeVillage(village),
+        phone: cleanPhone,
+      };
+      if (existing) {
+        await editCustomer(existing.id, payload);
+        router.back();
+      } else {
+        const newId = await addCustomer(payload);
+        router.replace({ pathname: '/customer/[id]', params: { id: newId } });
+      }
+    } catch (err) {
+      Alert.alert('Save Error', err instanceof Error ? err.message : 'Customer save failed');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <KeyboardAvoidingView
+      style={styles.root}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <Stack.Screen
+        options={{
+          title: existing ? 'Edit Customer' : 'Naya Grahak (New Customer)',
+        }}
+      />
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled">
+        <View style={styles.card}>
+          <Text style={styles.label}>Grahak ka Naam (Customer Name) *</Text>
+          <TextInput
+            value={name}
+            onChangeText={(t) => setDraft((d) => ({ ...d, name: t }))}
+            placeholder="e.g., Ramesh Verma"
+            placeholderTextColor={Palette.textMuted}
+            autoCapitalize="words"
+            style={styles.input}
+          />
+
+          <Text style={styles.label}>Pitaji / Pati ka Naam (S/O or W/O)</Text>
+          <TextInput
+            value={fatherName}
+            onChangeText={(t) => setDraft((d) => ({ ...d, fatherName: t }))}
+            placeholder="e.g., Shri Ramashankar Verma"
+            placeholderTextColor={Palette.textMuted}
+            autoCapitalize="words"
+            style={styles.input}
+          />
+
+          <Text style={styles.label}>Gaon / Village *</Text>
+          <TextInput
+            value={village}
+            onChangeText={(t) => setDraft((d) => ({ ...d, village: t }))}
+            placeholder="e.g., Ramnagar"
+            placeholderTextColor={Palette.textMuted}
+            autoCapitalize="words"
+            style={styles.input}
+          />
+
+          {availableVillages.length > 0 && (
+            <View style={styles.suggestionsBox}>
+              <Text style={styles.suggestionTitle}>Existing Villages (Tap to select):</Text>
+              <View style={styles.chipsWrap}>
+                {availableVillages.map((v) => {
+                  const selected = normalizeVillage(village) === v;
+                  return (
+                    <Pressable
+                      key={v}
+                      onPress={() => setDraft((d) => ({ ...d, village: v }))}
+                      style={[styles.chip, selected && styles.chipActive]}>
+                      <Text style={[styles.chipText, selected && styles.chipTextActive]}>{v}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
+          <Text style={styles.label}>Mobile Number (10-digit, WhatsApp ke liye)</Text>
+          <View style={styles.phoneRow}>
+            <Text style={styles.prefix}>+91</Text>
+            <TextInput
+              value={phone}
+              onChangeText={(t) =>
+                setDraft((d) => ({ ...d, phone: t.replace(/\D/g, '').slice(0, 10) }))
+              }
+              placeholder="98XXXXXXXX"
+              placeholderTextColor={Palette.textMuted}
+              keyboardType="phone-pad"
+              maxLength={10}
+              style={styles.phoneInput}
+            />
+          </View>
+        </View>
+
+        <Pressable
+          onPress={() => void handleSave()}
+          disabled={saving}
+          style={({ pressed }) => [
+            styles.saveBtn,
+            pressed && { opacity: 0.9 },
+            saving && { opacity: 0.7 },
+          ]}>
+          {saving ? (
+            <ActivityIndicator color={Palette.white} />
+          ) : (
+            <>
+              <Ionicons name="checkmark-circle-outline" size={20} color={Palette.goldLight} />
+              <Text style={styles.saveBtnText}>
+                {existing ? 'Update Customer' : 'Customer Save Karein'}
+              </Text>
+            </>
+          )}
+        </Pressable>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: Palette.ivoryBg,
+  },
+  scrollContent: {
+    padding: Spacing.lg,
+    paddingBottom: 40,
+  },
+  card: {
+    backgroundColor: Palette.white,
+    borderRadius: Radii.xl,
+    borderWidth: 1,
+    borderColor: Palette.ivoryBorder,
+    padding: Spacing.lg,
+    ...Shadows.card,
+  },
+  label: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Palette.textSecondary,
+    marginBottom: 6,
+    marginTop: Spacing.sm,
+  },
+  input: {
+    backgroundColor: Palette.ivoryBg,
+    borderWidth: 1,
+    borderColor: Palette.ivoryBorder,
+    borderRadius: Radii.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 12,
+    fontSize: 15,
+    color: Palette.textPrimary,
+  },
+  suggestionsBox: {
+    marginTop: Spacing.sm,
+  },
+  suggestionTitle: {
+    ...Typography.caption,
+    fontSize: 11,
+    marginBottom: 6,
+  },
+  chipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  chip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.ivorySurface,
+    borderWidth: 1,
+    borderColor: Palette.ivoryBorder,
+  },
+  chipActive: {
+    backgroundColor: Palette.maroon,
+    borderColor: Palette.maroon,
+  },
+  chipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Palette.textPrimary,
+  },
+  chipTextActive: {
+    color: Palette.white,
+  },
+  phoneRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Palette.ivoryBg,
+    borderWidth: 1,
+    borderColor: Palette.ivoryBorder,
+    borderRadius: Radii.md,
+    overflow: 'hidden',
+  },
+  prefix: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 12,
+    fontSize: 15,
+    fontWeight: '700',
+    color: Palette.maroon,
+    backgroundColor: Palette.ivorySurface,
+    borderRightWidth: 1,
+    borderRightColor: Palette.ivoryBorder,
+  },
+  phoneInput: {
+    flex: 1,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 12,
+    fontSize: 15,
+    color: Palette.textPrimary,
+  },
+  saveBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: Palette.maroon,
+    borderRadius: Radii.md,
+    paddingVertical: 15,
+    marginTop: Spacing.xl,
+    ...Shadows.floating,
+  },
+  saveBtnText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: Palette.white,
+  },
+});

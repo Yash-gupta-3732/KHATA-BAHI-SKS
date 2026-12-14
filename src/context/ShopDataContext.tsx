@@ -1,0 +1,874 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import { Alert, Linking } from 'react-native';
+
+import { useAuth } from '@/context/AuthContext';
+import {
+  CustomerInput,
+  PaymentInput,
+  SaleInput,
+  addJamaPayment,
+  addSaleTransaction,
+  createCustomer,
+  deleteCustomerCascade,
+  deleteJamaPayment,
+  deleteSaleTransaction,
+  fetchAllLedgerDataForBackup,
+  saveShopProfile,
+  subscribeCustomerDetail,
+  subscribeCustomerPayments,
+  subscribeCustomerTransactions,
+  subscribeCustomers,
+  subscribeShopProfile,
+  updateCustomerInfo,
+  updateJamaPayment,
+  updateSaleTransaction,
+} from '@/services/khataService';
+import { readCachedCustomers, readCachedShopProfile } from '@/services/offlineCache';
+import {
+  Customer,
+  DEFAULT_SHOP_PROFILE,
+  JamaPayment,
+  KhataFilterState,
+  SaleTransaction,
+  ShopProfile,
+  VillageSummary,
+} from '@/types/khata';
+import {
+  buildWhatsAppReminderText,
+  buildWhatsAppUrl,
+  endOfDayMs,
+  isValidIndianPhone,
+  mapPurityToMetalCategory,
+  normalizeVillage,
+  sanitizeIndianPhone,
+  startOfDayMs,
+  startOfMonthMs,
+} from '@/utils/format';
+
+export const DEFAULT_KHATA_FILTER: KhataFilterState = {
+  search: '',
+  village: 'ALL',
+  status: 'ALL',
+  metal: 'ALL',
+  dateRange: 'ALL_TIME',
+  customStartDate: null,
+  customEndDate: null,
+  sortBy: 'HIGHEST_BAAKI',
+};
+
+// Initial sample records used ONLY when the user explicitly enters local Demo Preview mode
+function buildInitialDemoData(): {
+  customers: Customer[];
+  transactions: Record<string, SaleTransaction[]>;
+  payments: Record<string, JamaPayment[]>;
+} {
+  const now = Date.now();
+  const day = 86_400_000;
+  return {
+    customers: [
+      {
+        id: 'demo-c1',
+        name: 'Ramesh Verma',
+        fatherName: 'Shri Ramashankar Verma',
+        village: 'Ramnagar',
+        phone: '9876543210',
+        totalBilled: 68500,
+        totalPaid: 35000,
+        balanceDue: 33500,
+        metalsPurchased: ['Gold'],
+        hasOldExchange: true,
+        lastTransactionDate: now - 2 * day,
+        createdAt: now - 30 * day,
+        latestItemSummary: 'Mangalsutra (12 Dec 2026)',
+      },
+      {
+        id: 'demo-c2',
+        name: 'Sunita Devi',
+        fatherName: 'W/O Rajeshwar Prasad',
+        village: 'Bishunpur',
+        phone: '9839011223',
+        totalBilled: 24000,
+        totalPaid: 9000,
+        balanceDue: 15000,
+        metalsPurchased: ['Silver'],
+        hasOldExchange: false,
+        lastTransactionDate: now - 5 * day,
+        createdAt: now - 20 * day,
+        latestItemSummary: 'Payal (09 Dec 2026)',
+      },
+      {
+        id: 'demo-c3',
+        name: 'Mahesh Yadav',
+        fatherName: 'Shri Sukhdev Yadav',
+        village: 'Ramnagar',
+        phone: '9415098765',
+        totalBilled: 18500,
+        totalPaid: 18500,
+        balanceDue: 0,
+        metalsPurchased: ['Gold'],
+        hasOldExchange: false,
+        lastTransactionDate: now - 10 * day,
+        createdAt: now - 45 * day,
+        latestItemSummary: 'Ring (04 Dec 2026)',
+      },
+    ],
+    transactions: {
+      'demo-c1': [
+        {
+          id: 'demo-t1',
+          customerId: 'demo-c1',
+          type: 'SALE',
+          date: now - 15 * day,
+          itemName: 'Mangalsutra',
+          totalAmount: 78500,
+          oldExchangeAmount: 10000,
+          oldExchangeDetails: 'Old broken gold chain 1.8g',
+          netPayable: 68500,
+          initialPaid: 20000,
+          balanceAtPurchase: 48500,
+          weightGrams: 11.4,
+          metalPurity: '22K Gold',
+          notes: 'Shaadi order',
+          createdAt: now - 15 * day,
+        },
+      ],
+      'demo-c2': [
+        {
+          id: 'demo-t2',
+          customerId: 'demo-c2',
+          type: 'SALE',
+          date: now - 10 * day,
+          itemName: 'Payal',
+          totalAmount: 24000,
+          oldExchangeAmount: 0,
+          oldExchangeDetails: '',
+          netPayable: 24000,
+          initialPaid: 5000,
+          balanceAtPurchase: 19000,
+          weightGrams: 220,
+          metalPurity: 'Silver',
+          notes: 'Heavy bridal payal',
+          createdAt: now - 10 * day,
+        },
+      ],
+      'demo-c3': [
+        {
+          id: 'demo-t3',
+          customerId: 'demo-c3',
+          type: 'SALE',
+          date: now - 18 * day,
+          itemName: 'Ring',
+          totalAmount: 18500,
+          oldExchangeAmount: 0,
+          oldExchangeDetails: '',
+          netPayable: 18500,
+          initialPaid: 18500,
+          balanceAtPurchase: 0,
+          weightGrams: 2.6,
+          metalPurity: '22K Gold',
+          notes: 'Cash settled',
+          createdAt: now - 18 * day,
+        },
+      ],
+    },
+    payments: {
+      'demo-c1': [
+        {
+          id: 'demo-p1',
+          customerId: 'demo-c1',
+          date: now - 2 * day,
+          amount: 15000,
+          mode: 'UPI',
+          linkedTxId: 'demo-t1',
+          notes: 'First kist via PhonePe',
+          createdAt: now - 2 * day,
+        },
+      ],
+      'demo-c2': [
+        {
+          id: 'demo-p2',
+          customerId: 'demo-c2',
+          date: now - 5 * day,
+          amount: 4000,
+          mode: 'Cash',
+          linkedTxId: 'demo-t2',
+          notes: 'Cash jama at shop',
+          createdAt: now - 5 * day,
+        },
+      ],
+      'demo-c3': [],
+    },
+  };
+}
+
+interface ShopDataContextValue {
+  customers: Customer[];
+  shopProfile: ShopProfile;
+  isLoadingData: boolean;
+  syncError: string | null;
+  totalMarketBaaki: number;
+  totalJamaCollected: number;
+  activeUdhaarCount: number;
+  villageSummaries: VillageSummary[];
+  availableVillages: string[];
+  khataFilter: KhataFilterState;
+  setKhataFilter: React.Dispatch<React.SetStateAction<KhataFilterState>>;
+  resetKhataFilter: () => void;
+  filteredCustomers: Customer[];
+  // Operations
+  saveShopSettings: (profile: ShopProfile) => Promise<void>;
+  addCustomer: (input: CustomerInput) => Promise<string>;
+  editCustomer: (customerId: string, input: CustomerInput) => Promise<void>;
+  removeCustomer: (customerId: string) => Promise<void>;
+  addSale: (customerId: string, input: SaleInput) => Promise<string>;
+  editSale: (customerId: string, txId: string, input: SaleInput) => Promise<void>;
+  removeSale: (customerId: string, txId: string) => Promise<void>;
+  addPayment: (customerId: string, input: PaymentInput) => Promise<string>;
+  editPayment: (customerId: string, paymentId: string, input: PaymentInput) => Promise<void>;
+  removePayment: (customerId: string, paymentId: string) => Promise<void>;
+  subscribeLedgerForCustomer: (
+    customerId: string,
+    handlers: {
+      onCustomer: (c: Customer | null) => void;
+      onTransactions: (txs: SaleTransaction[]) => void;
+      onPayments: (pays: JamaPayment[]) => void;
+    }
+  ) => () => void;
+  getAllBackupData: () => Promise<{
+    customers: Customer[];
+    transactions: SaleTransaction[];
+    payments: JamaPayment[];
+  }>;
+  sendWhatsAppReminder: (
+    customer: Customer,
+    options?: { latestItemOverride?: string; onMissingPhone?: () => void }
+  ) => Promise<void>;
+}
+
+const ShopDataContext = createContext<ShopDataContextValue | null>(null);
+
+export function ShopDataProvider({ children }: { children: React.ReactNode }) {
+  const { uid, isDemoMode } = useAuth();
+  const [customersState, setCustomersState] = useState<Customer[]>([]);
+  const [shopProfileState, setShopProfileState] = useState<ShopProfile>(DEFAULT_SHOP_PROFILE);
+  const [isLoadingState, setIsLoadingState] = useState(true);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [khataFilter, setKhataFilter] = useState<KhataFilterState>(DEFAULT_KHATA_FILTER);
+  const [anchorNowMs] = useState(() => Date.now());
+
+  // Local state store used only in Demo Preview mode
+  const [demoStore, setDemoStore] = useState(buildInitialDemoData);
+
+  const customers = useMemo(() => {
+    if (!uid) return [];
+    return isDemoMode ? demoStore.customers : customersState;
+  }, [uid, isDemoMode, demoStore.customers, customersState]);
+
+  const shopProfile = uid ? shopProfileState : DEFAULT_SHOP_PROFILE;
+  const isLoadingData = uid && !isDemoMode ? isLoadingState : false;
+
+  useEffect(() => {
+    if (!uid || isDemoMode) {
+      return;
+    }
+
+    let isMounted = true;
+
+    void Promise.all([readCachedCustomers(uid), readCachedShopProfile(uid)]).then(
+      ([cachedCust, cachedProfile]) => {
+        if (!isMounted) return;
+        if (cachedCust) setCustomersState(cachedCust);
+        setShopProfileState(cachedProfile);
+      }
+    );
+
+    const unsubCust = subscribeCustomers(
+      uid,
+      (list) => {
+        if (!isMounted) return;
+        setCustomersState(list);
+        setIsLoadingState(false);
+        setSyncError(null);
+      },
+      (err) => {
+        if (!isMounted) return;
+        setSyncError(err.message);
+        setIsLoadingState(false);
+      }
+    );
+
+    const unsubProfile = subscribeShopProfile(
+      uid,
+      (profile) => {
+        if (!isMounted) return;
+        setShopProfileState(profile);
+      },
+      () => {
+        // Non-fatal; fallback profile remains active
+      }
+    );
+
+    return () => {
+      isMounted = false;
+      unsubCust();
+      unsubProfile();
+    };
+  }, [uid, isDemoMode]);
+
+  const totalMarketBaaki = useMemo(
+    () => customers.reduce((sum, c) => sum + Math.max(0, c.balanceDue), 0),
+    [customers]
+  );
+
+  const totalJamaCollected = useMemo(
+    () => customers.reduce((sum, c) => sum + Math.max(0, c.totalPaid), 0),
+    [customers]
+  );
+
+  const activeUdhaarCount = useMemo(
+    () => customers.filter((c) => c.balanceDue > 0).length,
+    [customers]
+  );
+
+  const villageSummaries = useMemo<VillageSummary[]>(() => {
+    const map = new Map<string, VillageSummary>();
+    for (const c of customers) {
+      const villageName = c.village || 'Unspecified';
+      const existing = map.get(villageName) || {
+        village: villageName,
+        totalCustomers: 0,
+        pendingCustomers: 0,
+        totalBaaki: 0,
+        totalBilled: 0,
+        totalPaid: 0,
+      };
+      existing.totalCustomers += 1;
+      if (c.balanceDue > 0) {
+        existing.pendingCustomers += 1;
+        existing.totalBaaki += c.balanceDue;
+      }
+      existing.totalBilled += c.totalBilled;
+      existing.totalPaid += c.totalPaid;
+      map.set(villageName, existing);
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => b.totalBaaki - a.totalBaaki || a.village.localeCompare(b.village)
+    );
+  }, [customers]);
+
+  const availableVillages = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of customers) {
+      if (c.village) set.add(c.village);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [customers]);
+
+  const filteredCustomers = useMemo(() => {
+    const q = khataFilter.search.trim().toLowerCase();
+    const now = anchorNowMs;
+    const todayStart = startOfDayMs(now);
+    const monthStart = startOfMonthMs(now);
+    const threeMonthsAgo = now - 90 * 86_400_000;
+
+    const result = customers.filter((c) => {
+      if (q) {
+        const hay = `${c.name} ${c.fatherName} ${c.village} ${c.phone}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+
+      if (khataFilter.village !== 'ALL') {
+        const v = c.village || 'Unspecified';
+        if (v !== khataFilter.village) return false;
+      }
+
+      if (khataFilter.status === 'BAAKI_PENDING' && c.balanceDue <= 0) return false;
+      if (khataFilter.status === 'SETTLED' && c.balanceDue > 0) return false;
+
+      if (khataFilter.metal === 'Gold' && !c.metalsPurchased.includes('Gold')) return false;
+      if (khataFilter.metal === 'Silver' && !c.metalsPurchased.includes('Silver')) return false;
+      if (khataFilter.metal === 'Old Exchange' && !c.hasOldExchange) return false;
+
+      const d = c.lastTransactionDate;
+      if (khataFilter.dateRange === 'TODAY' && d < todayStart) return false;
+      if (khataFilter.dateRange === 'THIS_MONTH' && d < monthStart) return false;
+      if (khataFilter.dateRange === 'LAST_3_MONTHS' && d < threeMonthsAgo) return false;
+      if (khataFilter.dateRange === 'CUSTOM') {
+        if (khataFilter.customStartDate && d < startOfDayMs(khataFilter.customStartDate)) {
+          return false;
+        }
+        if (khataFilter.customEndDate && d > endOfDayMs(khataFilter.customEndDate)) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+
+    result.sort((a, b) => {
+      switch (khataFilter.sortBy) {
+        case 'HIGHEST_BAAKI':
+          return b.balanceDue - a.balanceDue || b.lastTransactionDate - a.lastTransactionDate;
+        case 'RECENT_ACTIVITY':
+          return b.lastTransactionDate - a.lastTransactionDate;
+        case 'NAME_AZ':
+          return a.name.localeCompare(b.name);
+        case 'VILLAGE':
+          return a.village.localeCompare(b.village) || b.balanceDue - a.balanceDue;
+      }
+    });
+
+    return result;
+  }, [customers, khataFilter, anchorNowMs]);
+
+  const resetKhataFilter = useCallback(() => {
+    setKhataFilter(DEFAULT_KHATA_FILTER);
+  }, []);
+
+  const recomputeDemoCustomer = useCallback(
+    (
+      customer: Customer,
+      txs: SaleTransaction[],
+      pays: JamaPayment[]
+    ): Customer => {
+      const totalBilled = txs.reduce((s, t) => s + t.netPayable, 0);
+      const totalPaid =
+        txs.reduce((s, t) => s + t.initialPaid, 0) + pays.reduce((s, p) => s + p.amount, 0);
+      const balanceDue = totalBilled - totalPaid;
+      const metals = Array.from(
+        new Set(
+          txs
+            .map((t) => mapPurityToMetalCategory(t.metalPurity))
+            .filter((m): m is string => Boolean(m))
+        )
+      );
+      const hasOldExchange = txs.some((t) => t.oldExchangeAmount > 0);
+      const maxDate = Math.max(
+        customer.createdAt,
+        ...txs.map((t) => t.date),
+        ...pays.map((p) => p.date)
+      );
+      const latestTx = [...txs].sort((a, b) => b.date - a.date)[0];
+      return {
+        ...customer,
+        totalBilled,
+        totalPaid,
+        balanceDue,
+        metalsPurchased: metals,
+        hasOldExchange,
+        lastTransactionDate: maxDate,
+        latestItemSummary: latestTx ? `${latestTx.itemName}` : undefined,
+      };
+    },
+    []
+  );
+
+  const saveShopSettings = useCallback(
+    async (profile: ShopProfile) => {
+      if (!uid) return;
+      if (isDemoMode) {
+        setShopProfileState(profile);
+        return;
+      }
+      await saveShopProfile(uid, profile);
+    },
+    [uid, isDemoMode]
+  );
+
+  const addCustomer = useCallback(
+    async (input: CustomerInput) => {
+      if (!uid) throw new Error('Not signed in');
+      if (isDemoMode) {
+        const id = `demo-c-${Date.now()}`;
+        const now = Date.now();
+        const newCustomer: Customer = {
+          id,
+          name: input.name.trim(),
+          fatherName: input.fatherName.trim(),
+          village: normalizeVillage(input.village),
+          phone: sanitizeIndianPhone(input.phone),
+          totalBilled: 0,
+          totalPaid: 0,
+          balanceDue: 0,
+          metalsPurchased: [],
+          hasOldExchange: false,
+          lastTransactionDate: now,
+          createdAt: now,
+        };
+        setDemoStore((prev) => ({
+          customers: [newCustomer, ...prev.customers],
+          transactions: { ...prev.transactions, [id]: [] },
+          payments: { ...prev.payments, [id]: [] },
+        }));
+        return id;
+      }
+      return createCustomer(uid, input);
+    },
+    [uid, isDemoMode]
+  );
+
+  const editCustomer = useCallback(
+    async (customerId: string, input: CustomerInput) => {
+      if (!uid) throw new Error('Not signed in');
+      if (isDemoMode) {
+        setDemoStore((prev) => ({
+          ...prev,
+          customers: prev.customers.map((c) =>
+            c.id === customerId
+              ? {
+                  ...c,
+                  name: input.name.trim(),
+                  fatherName: input.fatherName.trim(),
+                  village: normalizeVillage(input.village),
+                  phone: sanitizeIndianPhone(input.phone),
+                }
+              : c
+          ),
+        }));
+        return;
+      }
+      await updateCustomerInfo(uid, customerId, input);
+    },
+    [uid, isDemoMode]
+  );
+
+  const removeCustomer = useCallback(
+    async (customerId: string) => {
+      if (!uid) throw new Error('Not signed in');
+      if (isDemoMode) {
+        setDemoStore((prev) => {
+          const nextTx = { ...prev.transactions };
+          const nextPay = { ...prev.payments };
+          delete nextTx[customerId];
+          delete nextPay[customerId];
+          return {
+            customers: prev.customers.filter((c) => c.id !== customerId),
+            transactions: nextTx,
+            payments: nextPay,
+          };
+        });
+        return;
+      }
+      await deleteCustomerCascade(uid, customerId);
+    },
+    [uid, isDemoMode]
+  );
+
+  const addSale = useCallback(
+    async (customerId: string, input: SaleInput) => {
+      if (!uid) throw new Error('Not signed in');
+      if (isDemoMode) {
+        const txId = `demo-t-${Date.now()}`;
+        const netPayable = Math.max(0, input.totalAmount - input.oldExchangeAmount);
+        const newTx: SaleTransaction = {
+          id: txId,
+          customerId,
+          type: 'SALE',
+          date: input.date,
+          itemName: input.itemName.trim(),
+          totalAmount: input.totalAmount,
+          oldExchangeAmount: input.oldExchangeAmount,
+          oldExchangeDetails: input.oldExchangeDetails.trim(),
+          netPayable,
+          initialPaid: input.initialPaid,
+          balanceAtPurchase: netPayable - input.initialPaid,
+          weightGrams: input.weightGrams,
+          metalPurity: input.metalPurity,
+          notes: input.notes.trim(),
+          createdAt: Date.now(),
+        };
+        setDemoStore((prev) => {
+          const nextTxs = [newTx, ...(prev.transactions[customerId] || [])];
+          const pays = prev.payments[customerId] || [];
+          return {
+            ...prev,
+            transactions: { ...prev.transactions, [customerId]: nextTxs },
+            customers: prev.customers.map((c) =>
+              c.id === customerId ? recomputeDemoCustomer(c, nextTxs, pays) : c
+            ),
+          };
+        });
+        return txId;
+      }
+      return addSaleTransaction(uid, customerId, input);
+    },
+    [uid, isDemoMode, recomputeDemoCustomer]
+  );
+
+  const editSale = useCallback(
+    async (customerId: string, txId: string, input: SaleInput) => {
+      if (!uid) throw new Error('Not signed in');
+      if (isDemoMode) {
+        const netPayable = Math.max(0, input.totalAmount - input.oldExchangeAmount);
+        setDemoStore((prev) => {
+          const nextTxs = (prev.transactions[customerId] || []).map((t) =>
+            t.id === txId
+              ? {
+                  ...t,
+                  date: input.date,
+                  itemName: input.itemName.trim(),
+                  totalAmount: input.totalAmount,
+                  oldExchangeAmount: input.oldExchangeAmount,
+                  oldExchangeDetails: input.oldExchangeDetails.trim(),
+                  netPayable,
+                  initialPaid: input.initialPaid,
+                  balanceAtPurchase: netPayable - input.initialPaid,
+                  weightGrams: input.weightGrams,
+                  metalPurity: input.metalPurity,
+                  notes: input.notes.trim(),
+                }
+              : t
+          );
+          const pays = prev.payments[customerId] || [];
+          return {
+            ...prev,
+            transactions: { ...prev.transactions, [customerId]: nextTxs },
+            customers: prev.customers.map((c) =>
+              c.id === customerId ? recomputeDemoCustomer(c, nextTxs, pays) : c
+            ),
+          };
+        });
+        return;
+      }
+      await updateSaleTransaction(uid, customerId, txId, input);
+    },
+    [uid, isDemoMode, recomputeDemoCustomer]
+  );
+
+  const removeSale = useCallback(
+    async (customerId: string, txId: string) => {
+      if (!uid) throw new Error('Not signed in');
+      if (isDemoMode) {
+        setDemoStore((prev) => {
+          const nextTxs = (prev.transactions[customerId] || []).filter((t) => t.id !== txId);
+          const pays = prev.payments[customerId] || [];
+          return {
+            ...prev,
+            transactions: { ...prev.transactions, [customerId]: nextTxs },
+            customers: prev.customers.map((c) =>
+              c.id === customerId ? recomputeDemoCustomer(c, nextTxs, pays) : c
+            ),
+          };
+        });
+        return;
+      }
+      await deleteSaleTransaction(uid, customerId, txId);
+    },
+    [uid, isDemoMode, recomputeDemoCustomer]
+  );
+
+  const addPayment = useCallback(
+    async (customerId: string, input: PaymentInput) => {
+      if (!uid) throw new Error('Not signed in');
+      if (isDemoMode) {
+        const payId = `demo-p-${Date.now()}`;
+        const newPay: JamaPayment = {
+          id: payId,
+          customerId,
+          date: input.date,
+          amount: input.amount,
+          mode: input.mode,
+          linkedTxId: input.linkedTxId,
+          notes: input.notes.trim(),
+          createdAt: Date.now(),
+        };
+        setDemoStore((prev) => {
+          const txs = prev.transactions[customerId] || [];
+          const nextPays = [newPay, ...(prev.payments[customerId] || [])];
+          return {
+            ...prev,
+            payments: { ...prev.payments, [customerId]: nextPays },
+            customers: prev.customers.map((c) =>
+              c.id === customerId ? recomputeDemoCustomer(c, txs, nextPays) : c
+            ),
+          };
+        });
+        return payId;
+      }
+      return addJamaPayment(uid, customerId, input);
+    },
+    [uid, isDemoMode, recomputeDemoCustomer]
+  );
+
+  const editPayment = useCallback(
+    async (customerId: string, paymentId: string, input: PaymentInput) => {
+      if (!uid) throw new Error('Not signed in');
+      if (isDemoMode) {
+        setDemoStore((prev) => {
+          const txs = prev.transactions[customerId] || [];
+          const nextPays = (prev.payments[customerId] || []).map((p) =>
+            p.id === paymentId
+              ? {
+                  ...p,
+                  date: input.date,
+                  amount: input.amount,
+                  mode: input.mode,
+                  linkedTxId: input.linkedTxId,
+                  notes: input.notes.trim(),
+                }
+              : p
+          );
+          return {
+            ...prev,
+            payments: { ...prev.payments, [customerId]: nextPays },
+            customers: prev.customers.map((c) =>
+              c.id === customerId ? recomputeDemoCustomer(c, txs, nextPays) : c
+            ),
+          };
+        });
+        return;
+      }
+      await updateJamaPayment(uid, customerId, paymentId, input);
+    },
+    [uid, isDemoMode, recomputeDemoCustomer]
+  );
+
+  const removePayment = useCallback(
+    async (customerId: string, paymentId: string) => {
+      if (!uid) throw new Error('Not signed in');
+      if (isDemoMode) {
+        setDemoStore((prev) => {
+          const txs = prev.transactions[customerId] || [];
+          const nextPays = (prev.payments[customerId] || []).filter((p) => p.id !== paymentId);
+          return {
+            ...prev,
+            payments: { ...prev.payments, [customerId]: nextPays },
+            customers: prev.customers.map((c) =>
+              c.id === customerId ? recomputeDemoCustomer(c, txs, nextPays) : c
+            ),
+          };
+        });
+        return;
+      }
+      await deleteJamaPayment(uid, customerId, paymentId);
+    },
+    [uid, isDemoMode, recomputeDemoCustomer]
+  );
+
+  const subscribeLedgerForCustomer = useCallback(
+    (
+      customerId: string,
+      handlers: {
+        onCustomer: (c: Customer | null) => void;
+        onTransactions: (txs: SaleTransaction[]) => void;
+        onPayments: (pays: JamaPayment[]) => void;
+      }
+    ) => {
+      if (!uid) return () => {};
+      if (isDemoMode) {
+        handlers.onCustomer(demoStore.customers.find((c) => c.id === customerId) || null);
+        handlers.onTransactions(
+          [...(demoStore.transactions[customerId] || [])].sort((a, b) => b.date - a.date)
+        );
+        handlers.onPayments(
+          [...(demoStore.payments[customerId] || [])].sort((a, b) => b.date - a.date)
+        );
+        return () => {};
+      }
+
+      const u1 = subscribeCustomerDetail(uid, customerId, handlers.onCustomer);
+      const u2 = subscribeCustomerTransactions(uid, customerId, handlers.onTransactions);
+      const u3 = subscribeCustomerPayments(uid, customerId, handlers.onPayments);
+      return () => {
+        u1();
+        u2();
+        u3();
+      };
+    },
+    [uid, isDemoMode, demoStore]
+  );
+
+  const getAllBackupData = useCallback(async () => {
+    if (!uid) throw new Error('Not signed in');
+    if (isDemoMode) {
+      return {
+        customers: demoStore.customers,
+        transactions: Object.values(demoStore.transactions).flat(),
+        payments: Object.values(demoStore.payments).flat(),
+      };
+    }
+    return fetchAllLedgerDataForBackup(uid);
+  }, [uid, isDemoMode, demoStore]);
+
+  const sendWhatsAppReminder = useCallback(
+    async (
+      customer: Customer,
+      options?: { latestItemOverride?: string; onMissingPhone?: () => void }
+    ) => {
+      if (!isValidIndianPhone(customer.phone)) {
+        if (options?.onMissingPhone) {
+          options.onMissingPhone();
+        } else {
+          Alert.alert(
+            'Phone Number Missing',
+            `${customer.name} ji ka 10-digit mobile number save karein WhatsApp reminder bhejne ke liye.`
+          );
+        }
+        return;
+      }
+
+      const message = buildWhatsAppReminderText(
+        customer,
+        shopProfile,
+        options?.latestItemOverride
+      );
+      const url = buildWhatsAppUrl(customer.phone, message);
+      const supported = await Linking.canOpenURL(url);
+      if (!supported) {
+        await Linking.openURL(url);
+        return;
+      }
+      await Linking.openURL(url);
+    },
+    [shopProfile]
+  );
+
+  return (
+    <ShopDataContext.Provider
+      value={{
+        customers,
+        shopProfile,
+        isLoadingData,
+        syncError,
+        totalMarketBaaki,
+        totalJamaCollected,
+        activeUdhaarCount,
+        villageSummaries,
+        availableVillages,
+        khataFilter,
+        setKhataFilter,
+        resetKhataFilter,
+        filteredCustomers,
+        saveShopSettings,
+        addCustomer,
+        editCustomer,
+        removeCustomer,
+        addSale,
+        editSale,
+        removeSale,
+        addPayment,
+        editPayment,
+        removePayment,
+        subscribeLedgerForCustomer,
+        getAllBackupData,
+        sendWhatsAppReminder,
+      }}>
+      {children}
+    </ShopDataContext.Provider>
+  );
+}
+
+export function useShopData(): ShopDataContextValue {
+  const ctx = useContext(ShopDataContext);
+  if (!ctx) {
+    throw new Error('useShopData must be used inside ShopDataProvider');
+  }
+  return ctx;
+}

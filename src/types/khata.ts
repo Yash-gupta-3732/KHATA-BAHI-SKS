@@ -1,0 +1,126 @@
+export type MetalPurity = '22K Gold' | '18K Gold' | '24K Gold' | 'Silver' | 'Other';
+
+export type PaymentMode = 'Cash' | 'UPI' | 'Bank Transfer' | 'Old Gold Adjustment';
+
+export const METAL_PURITY_OPTIONS: MetalPurity[] = [
+  '22K Gold',
+  '18K Gold',
+  '24K Gold',
+  'Silver',
+  'Other',
+];
+
+export const PAYMENT_MODE_OPTIONS: PaymentMode[] = [
+  'Cash',
+  'UPI',
+  'Bank Transfer',
+  'Old Gold Adjustment',
+];
+
+export const JEWELLERY_ITEM_SUGGESTIONS = [
+  'Mangalsutra',
+  'Payal',
+  'Chain',
+  'Ring',
+  'Earrings',
+  'Bangles',
+  'Bichhiya',
+  'Nose Pin',
+  'Kamarbandh',
+  'Haar / Necklace',
+];
+
+export const DEFAULT_WHATSAPP_TEMPLATE = `Namaste {customerName} ji (S/O {fatherName}, {village}),
+
+*{shopName}*
+Aapka Khata Vivaran (Account Summary):
+• Kul Kharidari (Total): {totalBilled}
+• Kul Jama (Paid): {totalPaid}
+• *Shesh Baaki (Balance Due): {balanceDue}*
+
+Recent Saman: {recentSaman}
+Kripya suvidha anusar shesh rashi jama karwayein. Dhanyawad!`;
+
+export interface ShopProfile {
+  shopName: string;
+  shopPhone: string;
+  shopAddress: string;
+  whatsappTemplate: string;
+}
+
+export const DEFAULT_SHOP_PROFILE: ShopProfile = {
+  shopName: 'Jewellers Surya Kumar and Sons',
+  shopPhone: '',
+  shopAddress: '',
+  whatsappTemplate: DEFAULT_WHATSAPP_TEMPLATE,
+};
+
+export interface Customer {
+  id: string;
+  name: string;
+  fatherName: string;
+  village: string;
+  phone: string;
+  totalBilled: number;
+  totalPaid: number;
+  balanceDue: number;
+  metalsPurchased: string[]; // e.g., ["Gold", "Silver", "Other"]
+  hasOldExchange: boolean;
+  lastTransactionDate: number; // epoch ms for cross-platform/offline serialization
+  createdAt: number; // epoch ms
+  latestItemSummary?: string; // e.g., "Mangalsutra (14 Dec 2026)"
+}
+
+export interface SaleTransaction {
+  id: string;
+  customerId: string;
+  type: 'SALE';
+  date: number; // epoch ms
+  itemName: string;
+  totalAmount: number;
+  oldExchangeAmount: number;
+  oldExchangeDetails: string;
+  netPayable: number;
+  initialPaid: number;
+  balanceAtPurchase: number;
+  weightGrams: number | null;
+  metalPurity: MetalPurity | null;
+  notes: string;
+  createdAt: number; // epoch ms
+}
+
+export interface JamaPayment {
+  id: string;
+  customerId: string;
+  date: number; // epoch ms
+  amount: number;
+  mode: PaymentMode;
+  linkedTxId: string | null;
+  notes: string;
+  createdAt: number; // epoch ms
+}
+
+export type KhataStatusFilter = 'ALL' | 'BAAKI_PENDING' | 'SETTLED';
+export type KhataMetalFilter = 'ALL' | 'Gold' | 'Silver' | 'Old Exchange';
+export type KhataDateRangeFilter = 'ALL_TIME' | 'TODAY' | 'THIS_MONTH' | 'LAST_3_MONTHS' | 'CUSTOM';
+export type KhataSortOption = 'HIGHEST_BAAKI' | 'RECENT_ACTIVITY' | 'NAME_AZ' | 'VILLAGE';
+
+export interface KhataFilterState {
+  search: string;
+  village: string; // 'ALL' or normalized village name
+  status: KhataStatusFilter;
+  metal: KhataMetalFilter;
+  dateRange: KhataDateRangeFilter;
+  customStartDate: number | null;
+  customEndDate: number | null;
+  sortBy: KhataSortOption;
+}
+
+export interface VillageSummary {
+  village: string;
+  totalCustomers: number;
+  pendingCustomers: number;
+  totalBaaki: number;
+  totalBilled: number;
+  totalPaid: number;
+}

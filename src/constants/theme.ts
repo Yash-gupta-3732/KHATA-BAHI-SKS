@@ -1,40 +1,63 @@
-/**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://unistyl.es/), etc.
- */
+import { Platform, TextStyle, ViewStyle } from 'react-native';
 
-import '@/global.css';
+export const Palette = {
+  // Core brand & canvas colors (Indian Jewellery Theme)
+  ivoryBg: '#FAF8F5',
+  cardBg: '#FFFFFF',
+  ivorySurface: '#F4EFE6',
+  ivoryBorder: '#E7DEC8',
 
-import { Platform } from 'react-native';
+  // Primary: Deep Royal Maroon
+  maroon: '#6B1D2A',
+  maroonDark: '#4D121C',
+  maroonLight: '#8E2D3D',
+  maroonTint: '#F9EFF1',
+
+  // Accent: Burnished Gold
+  gold: '#C59B27',
+  goldDark: '#9D7814',
+  goldLight: '#E3C565',
+  goldTint: '#FDF7E7',
+
+  // Semantic ledger colors
+  baakiRed: '#C62828',
+  baakiRedTint: '#FDECEC',
+  jamaGreen: '#1B7F4C',
+  jamaGreenTint: '#EAF6EF',
+
+  // Text & neutrals
+  textPrimary: '#1E1815',
+  textSecondary: '#665A52',
+  textMuted: '#988C83',
+  white: '#FFFFFF',
+  divider: '#EFE9DC',
+  warning: '#C87619',
+  warningTint: '#FEF4E6',
+  overlay: 'rgba(30, 24, 21, 0.55)',
+} as const;
 
 export const Colors = {
   light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
+    text: Palette.textPrimary,
+    background: Palette.ivoryBg,
+    backgroundElement: Palette.ivorySurface,
+    backgroundSelected: Palette.goldTint,
+    textSecondary: Palette.textSecondary,
   },
   dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
+    text: Palette.textPrimary,
+    background: Palette.ivoryBg,
+    backgroundElement: Palette.ivorySurface,
+    backgroundSelected: Palette.goldTint,
+    textSecondary: Palette.textSecondary,
   },
 } as const;
 
-export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
-
 export const Fonts = Platform.select({
   ios: {
-    /** iOS `UIFontDescriptorSystemDesignDefault` */
     sans: 'system-ui',
-    /** iOS `UIFontDescriptorSystemDesignSerif` */
     serif: 'ui-serif',
-    /** iOS `UIFontDescriptorSystemDesignRounded` */
     rounded: 'ui-rounded',
-    /** iOS `UIFontDescriptorSystemDesignMonospaced` */
     mono: 'ui-monospace',
   },
   default: {
@@ -44,22 +67,105 @@ export const Fonts = Platform.select({
     mono: 'monospace',
   },
   web: {
-    sans: 'var(--font-display)',
-    serif: 'var(--font-serif)',
-    rounded: 'var(--font-rounded)',
-    mono: 'var(--font-mono)',
+    sans: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+    serif: 'Georgia, "Times New Roman", serif',
+    rounded: 'system-ui, sans-serif',
+    mono: 'ui-monospace, SFMono-Regular, Menlo, monospace',
   },
 });
 
 export const Spacing = {
-  half: 2,
-  one: 4,
-  two: 8,
-  three: 16,
-  four: 24,
-  five: 32,
-  six: 64,
+  xs: 4,
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 20,
+  xxl: 24,
+  xxxl: 32,
 } as const;
 
-export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
-export const MaxContentWidth = 800;
+export const Radii = {
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 20,
+  pill: 999,
+} as const;
+
+export const Shadows: Record<'card' | 'floating', ViewStyle> = {
+  card: Platform.select({
+    ios: {
+      shadowColor: '#2B1610',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.06,
+      shadowRadius: 8,
+    },
+    android: {
+      elevation: 2,
+    },
+    default: {
+      shadowColor: '#2B1610',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.06,
+      shadowRadius: 8,
+    },
+  }) as ViewStyle,
+  floating: Platform.select({
+    ios: {
+      shadowColor: '#4D121C',
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: 0.22,
+      shadowRadius: 12,
+    },
+    android: {
+      elevation: 6,
+    },
+    default: {
+      shadowColor: '#4D121C',
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: 0.22,
+      shadowRadius: 12,
+    },
+  }) as ViewStyle,
+};
+
+export const Typography: Record<'heroAmount' | 'title' | 'subtitle' | 'cardTitle' | 'body' | 'caption' | 'label', TextStyle> = {
+  heroAmount: {
+    fontSize: 30,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+  },
+  title: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: Palette.textPrimary,
+    letterSpacing: -0.2,
+  },
+  subtitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: Palette.textPrimary,
+  },
+  cardTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: Palette.textPrimary,
+  },
+  body: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: Palette.textPrimary,
+  },
+  caption: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: Palette.textSecondary,
+  },
+  label: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    color: Palette.textSecondary,
+  },
+};

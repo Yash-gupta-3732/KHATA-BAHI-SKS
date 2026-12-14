@@ -1,0 +1,782 @@
+import {
+  Timestamp,
+  Unsubscribe,
+  arrayUnion,
+  collection,
+  doc,
+  getDocs,
+  increment,
+  onSnapshot,
+  runTransaction,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+
+import { getFirebaseDb } from '@/config/firebase';
+import {
+  writeCachedCustomers,
+  writeCachedLedger,
+  writeCachedShopProfile,
+} from '@/services/offlineCache';
+import {
+  Customer,
+  DEFAULT_SHOP_PROFILE,
+  JamaPayment,
+  MetalPurity,
+  PaymentMode,
+  SaleTransaction,
+  ShopProfile,
+} from '@/types/khata';
+import {
+  formatDateDDMMMYYYY,
+  mapPurityToMetalCategory,
+  normalizeVillage,
+  sanitizeIndianPhone,
+  toEpochMs,
+} from '@/utils/format';
+
+export interface CustomerInput {
+  name: string;
+  fatherName: string;
+  village: string;
+  phone: string;
+}
+
+export interface SaleInput {
+  date: number;
+  itemName: string;
+  totalAmount: number;
+  oldExchangeAmount: number;
+  oldExchangeDetails: string;
+  initialPaid: number;
+  weightGrams: number | null;
+  metalPurity: MetalPurity | null;
+  notes: string;
+}
+
+export interface PaymentInput {
+  date: number;
+  amount: number;
+  mode: PaymentMode;
+  linkedTxId: string | null;
+  notes: string;
+}
+
+function roundMoney(n: number): number {
+  return Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
+}
+
+function isOfflineTransactionError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = String((error as { code?: string }).code || '');
+  const message = String((error as { message?: string }).message || '').toLowerCase();
+  return (
+    code === 'unavailable' ||
+    code === 'aborted' ||
+    message.includes('offline') ||
+    message.includes('network') ||
+    message.includes('failed to get document because the client is offline')
+  );
+}
+
+function shopProfileRef(uid: string) {
+  return doc(getFirebaseDb(), 'users', uid, 'settings', 'shopProfile');
+}
+
+function customersCollectionRef(uid: string) {
+  return collection(getFirebaseDb(), 'users', uid, 'customers');
+}
+
+function customerDocRef(uid: string, customerId: string) {
+  return doc(getFirebaseDb(), 'users', uid, 'customers', customerId);
+}
+
+function transactionsCollectionRef(uid: string, customerId: string) {
+  return collection(getFirebaseDb(), 'users', uid, 'customers', customerId, 'transactions');
+}
+
+function transactionDocRef(uid: string, customerId: string, txId: string) {
+  return doc(getFirebaseDb(), 'users', uid, 'customers', customerId, 'transactions', txId);
+}
+
+function paymentsCollectionRef(uid: string, customerId: string) {
+  return collection(getFirebaseDb(), 'users', uid, 'customers', customerId, 'payments');
+}
+
+function paymentDocRef(uid: string, customerId: string, paymentId: string) {
+  return doc(getFirebaseDb(), 'users', uid, 'customers', customerId, 'payments', paymentId);
+}
+
+function mapCustomerDoc(id: string, data: Record<string, unknown>): Customer {
+  const totalBilled = roundMoney(Number(data.totalBilled ?? 0));
+  const totalPaid = roundMoney(Number(data.totalPaid ?? 0));
+  const balanceDue = roundMoney(
+    data.balanceDue !== undefined ? Number(data.balanceDue) : totalBilled - totalPaid
+  );
+  return {
+    id,
+    name: String(data.name ?? ''),
+    fatherName: String(data.fatherName ?? ''),
+    village: normalizeVillage(String(data.village ?? '')),
+    phone: sanitizeIndianPhone(String(data.phone ?? '')),
+    totalBilled,
+    totalPaid,
+    balanceDue,
+    metalsPurchased: Array.isArray(data.metalsPurchased)
+      ? data.metalsPurchased.map(String)
+      : [],
+    hasOldExchange: Boolean(data.hasOldExchange ?? false),
+    lastTransactionDate: toEpochMs(data.lastTransactionDate, toEpochMs(data.createdAt)),
+    createdAt: toEpochMs(data.createdAt),
+    latestItemSummary: data.latestItemSummary ? String(data.latestItemSummary) : undefined,
+  };
+}
+
+function mapSaleDoc(
+  id: string,
+  customerId: string,
+  data: Record<string, unknown>
+): SaleTransaction {
+  const totalAmount = roundMoney(Number(data.totalAmount ?? 0));
+  const oldExchangeAmount = roundMoney(Number(data.oldExchangeAmount ?? 0));
+  const netPayable = roundMoney(
+    data.netPayable !== undefined ? Number(data.netPayable) : Math.max(0, totalAmount - oldExchangeAmount)
+  );
+  const initialPaid = roundMoney(Number(data.initialPaid ?? 0));
+  return {
+    id,
+    customerId,
+    type: 'SALE',
+    date: toEpochMs(data.date),
+    itemName: String(data.itemName ?? ''),
+    totalAmount,
+    oldExchangeAmount,
+    oldExchangeDetails: String(data.oldExchangeDetails ?? ''),
+    netPayable,
+    initialPaid,
+    balanceAtPurchase: roundMoney(
+      data.balanceAtPurchase !== undefined
+        ? Number(data.balanceAtPurchase)
+        : netPayable - initialPaid
+    ),
+    weightGrams:
+      data.weightGrams !== null && data.weightGrams !== undefined
+        ? Number(data.weightGrams)
+        : null,
+    metalPurity: (data.metalPurity as MetalPurity | null) ?? null,
+    notes: String(data.notes ?? ''),
+    createdAt: toEpochMs(data.createdAt),
+  };
+}
+
+function mapPaymentDoc(
+  id: string,
+  customerId: string,
+  data: Record<string, unknown>
+): JamaPayment {
+  return {
+    id,
+    customerId,
+    date: toEpochMs(data.date),
+    amount: roundMoney(Number(data.amount ?? 0)),
+    mode: (data.mode as PaymentMode) || 'Cash',
+    linkedTxId: data.linkedTxId ? String(data.linkedTxId) : null,
+    notes: String(data.notes ?? ''),
+    createdAt: toEpochMs(data.createdAt),
+  };
+}
+
+export function subscribeShopProfile(
+  uid: string,
+  onData: (profile: ShopProfile) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  return onSnapshot(
+    shopProfileRef(uid),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(DEFAULT_SHOP_PROFILE);
+        return;
+      }
+      const d = snap.data();
+      const profile: ShopProfile = {
+        shopName: String(d.shopName || DEFAULT_SHOP_PROFILE.shopName),
+        shopPhone: String(d.shopPhone || ''),
+        shopAddress: String(d.shopAddress || ''),
+        whatsappTemplate: String(d.whatsappTemplate || DEFAULT_SHOP_PROFILE.whatsappTemplate),
+      };
+      void writeCachedShopProfile(uid, profile);
+      onData(profile);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export async function saveShopProfile(uid: string, profile: ShopProfile): Promise<void> {
+  const sanitized: ShopProfile = {
+    shopName: profile.shopName.trim() || DEFAULT_SHOP_PROFILE.shopName,
+    shopPhone: sanitizeIndianPhone(profile.shopPhone),
+    shopAddress: profile.shopAddress.trim(),
+    whatsappTemplate: profile.whatsappTemplate.trim() || DEFAULT_SHOP_PROFILE.whatsappTemplate,
+  };
+  await writeCachedShopProfile(uid, sanitized);
+  await setDoc(shopProfileRef(uid), sanitized, { merge: true });
+}
+
+export function subscribeCustomers(
+  uid: string,
+  onData: (customers: Customer[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  return onSnapshot(
+    customersCollectionRef(uid),
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => mapCustomerDoc(d.id, d.data()));
+      list.sort((a, b) => b.lastTransactionDate - a.lastTransactionDate);
+      void writeCachedCustomers(uid, list);
+      onData(list);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeCustomerDetail(
+  uid: string,
+  customerId: string,
+  onData: (customer: Customer | null) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  return onSnapshot(
+    customerDocRef(uid, customerId),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      onData(mapCustomerDoc(snap.id, snap.data()));
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeCustomerTransactions(
+  uid: string,
+  customerId: string,
+  onData: (transactions: SaleTransaction[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  return onSnapshot(
+    transactionsCollectionRef(uid, customerId),
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => mapSaleDoc(d.id, customerId, d.data()));
+      list.sort((a, b) => b.date - a.date || b.createdAt - a.createdAt);
+      onData(list);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeCustomerPayments(
+  uid: string,
+  customerId: string,
+  onData: (payments: JamaPayment[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  return onSnapshot(
+    paymentsCollectionRef(uid, customerId),
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => mapPaymentDoc(d.id, customerId, d.data()));
+      list.sort((a, b) => b.date - a.date || b.createdAt - a.createdAt);
+      onData(list);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export async function createCustomer(uid: string, input: CustomerInput): Promise<string> {
+  const newRef = doc(customersCollectionRef(uid));
+  const now = Timestamp.now();
+  await setDoc(newRef, {
+    name: input.name.trim(),
+    fatherName: input.fatherName.trim(),
+    village: normalizeVillage(input.village),
+    phone: sanitizeIndianPhone(input.phone),
+    totalBilled: 0,
+    totalPaid: 0,
+    balanceDue: 0,
+    metalsPurchased: [],
+    hasOldExchange: false,
+    lastTransactionDate: now,
+    createdAt: now,
+  });
+  return newRef.id;
+}
+
+export async function updateCustomerInfo(
+  uid: string,
+  customerId: string,
+  input: CustomerInput
+): Promise<void> {
+  await updateDoc(customerDocRef(uid, customerId), {
+    name: input.name.trim(),
+    fatherName: input.fatherName.trim(),
+    village: normalizeVillage(input.village),
+    phone: sanitizeIndianPhone(input.phone),
+  });
+}
+
+export async function deleteCustomerCascade(uid: string, customerId: string): Promise<void> {
+  const db = getFirebaseDb();
+  const [txSnap, paySnap] = await Promise.all([
+    getDocs(transactionsCollectionRef(uid, customerId)),
+    getDocs(paymentsCollectionRef(uid, customerId)),
+  ]);
+
+  const refs = [
+    ...txSnap.docs.map((d) => d.ref),
+    ...paySnap.docs.map((d) => d.ref),
+    customerDocRef(uid, customerId),
+  ];
+
+  // Firestore batch limit is 500 writes
+  for (let i = 0; i < refs.length; i += 450) {
+    const batch = writeBatch(db);
+    for (const ref of refs.slice(i, i + 450)) {
+      batch.delete(ref);
+    }
+    await batch.commit();
+  }
+}
+
+/**
+ * Recomputes derived metadata (metalsPurchased, hasOldExchange, lastTransactionDate,
+ * latestItemSummary) and verifies aggregate totals from subcollections after an edit/delete.
+ */
+async function syncCustomerDerivedMetadata(uid: string, customerId: string): Promise<void> {
+  const db = getFirebaseDb();
+  const [txSnap, paySnap] = await Promise.all([
+    getDocs(transactionsCollectionRef(uid, customerId)),
+    getDocs(paymentsCollectionRef(uid, customerId)),
+  ]);
+
+  const sales = txSnap.docs.map((d) => mapSaleDoc(d.id, customerId, d.data()));
+  const payments = paySnap.docs.map((d) => mapPaymentDoc(d.id, customerId, d.data()));
+
+  const totalBilled = roundMoney(sales.reduce((sum, s) => sum + s.netPayable, 0));
+  const initialPaidSum = sales.reduce((sum, s) => sum + s.initialPaid, 0);
+  const installmentSum = payments.reduce((sum, p) => sum + p.amount, 0);
+  const totalPaid = roundMoney(initialPaidSum + installmentSum);
+  const balanceDue = roundMoney(totalBilled - totalPaid);
+
+  const metalSet = new Set<string>();
+  let hasOldExchange = false;
+  let maxDate = 0;
+  let latestSale: SaleTransaction | null = null;
+
+  for (const s of sales) {
+    const cat = mapPurityToMetalCategory(s.metalPurity);
+    if (cat) metalSet.add(cat);
+    if (s.oldExchangeAmount > 0) hasOldExchange = true;
+    if (s.date > maxDate) maxDate = s.date;
+    if (!latestSale || s.date > latestSale.date || (s.date === latestSale.date && s.createdAt > latestSale.createdAt)) {
+      latestSale = s;
+    }
+  }
+  for (const p of payments) {
+    if (p.date > maxDate) maxDate = p.date;
+  }
+
+  await runTransaction(db, async (tx) => {
+    const cRef = customerDocRef(uid, customerId);
+    const cSnap = await tx.get(cRef);
+    if (!cSnap.exists()) return;
+    const fallbackCreated = toEpochMs(cSnap.data().createdAt);
+    tx.update(cRef, {
+      totalBilled,
+      totalPaid,
+      balanceDue,
+      metalsPurchased: Array.from(metalSet),
+      hasOldExchange,
+      lastTransactionDate: Timestamp.fromMillis(maxDate || fallbackCreated),
+      latestItemSummary: latestSale
+        ? `${latestSale.itemName} (${formatDateDDMMMYYYY(latestSale.date)})`
+        : null,
+    });
+  });
+}
+
+export async function addSaleTransaction(
+  uid: string,
+  customerId: string,
+  input: SaleInput
+): Promise<string> {
+  const db = getFirebaseDb();
+  const txRef = doc(transactionsCollectionRef(uid, customerId));
+  const cRef = customerDocRef(uid, customerId);
+
+  const totalAmount = roundMoney(input.totalAmount);
+  const oldExchangeAmount = roundMoney(input.oldExchangeAmount);
+  const netPayable = roundMoney(Math.max(0, totalAmount - oldExchangeAmount));
+  const initialPaid = roundMoney(input.initialPaid);
+  const balanceAtPurchase = roundMoney(netPayable - initialPaid);
+  const nowMs = Date.now();
+  const metalCat = mapPurityToMetalCategory(input.metalPurity);
+  const itemSummary = `${input.itemName.trim()} (${formatDateDDMMMYYYY(input.date)})`;
+
+  const txPayload = {
+    type: 'SALE' as const,
+    date: Timestamp.fromMillis(input.date),
+    itemName: input.itemName.trim(),
+    totalAmount,
+    oldExchangeAmount,
+    oldExchangeDetails: input.oldExchangeDetails.trim(),
+    netPayable,
+    initialPaid,
+    balanceAtPurchase,
+    weightGrams: input.weightGrams,
+    metalPurity: input.metalPurity,
+    notes: input.notes.trim(),
+    createdAt: Timestamp.fromMillis(nowMs),
+  };
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const cSnap = await tx.get(cRef);
+      if (!cSnap.exists()) {
+        throw new Error('Customer record not found.');
+      }
+      const cData = cSnap.data();
+      const prevBilled = roundMoney(Number(cData.totalBilled ?? 0));
+      const prevPaid = roundMoney(Number(cData.totalPaid ?? 0));
+      const prevMetals: string[] = Array.isArray(cData.metalsPurchased)
+        ? cData.metalsPurchased.map(String)
+        : [];
+      const prevLastDate = toEpochMs(cData.lastTransactionDate, 0);
+
+      const nextBilled = roundMoney(prevBilled + netPayable);
+      const nextPaid = roundMoney(prevPaid + initialPaid);
+      const nextBalance = roundMoney(nextBilled - nextPaid);
+
+      const nextMetals = metalCat && !prevMetals.includes(metalCat)
+        ? [...prevMetals, metalCat]
+        : prevMetals;
+
+      const updateData: Record<string, unknown> = {
+        totalBilled: nextBilled,
+        totalPaid: nextPaid,
+        balanceDue: nextBalance,
+        metalsPurchased: nextMetals,
+        hasOldExchange: Boolean(cData.hasOldExchange) || oldExchangeAmount > 0,
+        lastTransactionDate: Timestamp.fromMillis(Math.max(prevLastDate, input.date)),
+      };
+
+      if (input.date >= prevLastDate || !cData.latestItemSummary) {
+        updateData.latestItemSummary = itemSummary;
+      }
+
+      tx.set(txRef, txPayload);
+      tx.update(cRef, updateData);
+    });
+  } catch (err) {
+    if (!isOfflineTransactionError(err)) throw err;
+    // Offline-safe queued batch fallback so shop entry works without network and syncs later
+    const batch = writeBatch(db);
+    batch.set(txRef, txPayload);
+    const updatePayload: Record<string, unknown> = {
+      totalBilled: increment(netPayable),
+      totalPaid: increment(initialPaid),
+      balanceDue: increment(netPayable - initialPaid),
+      lastTransactionDate: Timestamp.fromMillis(input.date),
+      latestItemSummary: itemSummary,
+    };
+    if (metalCat) {
+      updatePayload.metalsPurchased = arrayUnion(metalCat);
+    }
+    if (oldExchangeAmount > 0) {
+      updatePayload.hasOldExchange = true;
+    }
+    batch.update(cRef, updatePayload);
+    await batch.commit();
+  }
+
+  return txRef.id;
+}
+
+export async function updateSaleTransaction(
+  uid: string,
+  customerId: string,
+  txId: string,
+  input: SaleInput
+): Promise<void> {
+  const db = getFirebaseDb();
+  const txRef = transactionDocRef(uid, customerId, txId);
+  const cRef = customerDocRef(uid, customerId);
+
+  const totalAmount = roundMoney(input.totalAmount);
+  const oldExchangeAmount = roundMoney(input.oldExchangeAmount);
+  const netPayable = roundMoney(Math.max(0, totalAmount - oldExchangeAmount));
+  const initialPaid = roundMoney(input.initialPaid);
+  const balanceAtPurchase = roundMoney(netPayable - initialPaid);
+
+  await runTransaction(db, async (tx) => {
+    const [cSnap, oldTxSnap] = await Promise.all([tx.get(cRef), tx.get(txRef)]);
+    if (!cSnap.exists() || !oldTxSnap.exists()) {
+      throw new Error('Transaction or customer record no longer exists.');
+    }
+
+    const oldData = oldTxSnap.data();
+    const oldNetPayable = roundMoney(
+      oldData.netPayable !== undefined
+        ? Number(oldData.netPayable)
+        : Math.max(0, Number(oldData.totalAmount ?? 0) - Number(oldData.oldExchangeAmount ?? 0))
+    );
+    const oldInitialPaid = roundMoney(Number(oldData.initialPaid ?? 0));
+
+    const prevBilled = roundMoney(Number(cSnap.data().totalBilled ?? 0));
+    const prevPaid = roundMoney(Number(cSnap.data().totalPaid ?? 0));
+
+    const nextBilled = roundMoney(prevBilled + (netPayable - oldNetPayable));
+    const nextPaid = roundMoney(prevPaid + (initialPaid - oldInitialPaid));
+    const nextBalance = roundMoney(nextBilled - nextPaid);
+
+    tx.update(txRef, {
+      date: Timestamp.fromMillis(input.date),
+      itemName: input.itemName.trim(),
+      totalAmount,
+      oldExchangeAmount,
+      oldExchangeDetails: input.oldExchangeDetails.trim(),
+      netPayable,
+      initialPaid,
+      balanceAtPurchase,
+      weightGrams: input.weightGrams,
+      metalPurity: input.metalPurity,
+      notes: input.notes.trim(),
+    });
+
+    tx.update(cRef, {
+      totalBilled: nextBilled,
+      totalPaid: nextPaid,
+      balanceDue: nextBalance,
+    });
+  });
+
+  await syncCustomerDerivedMetadata(uid, customerId);
+}
+
+export async function deleteSaleTransaction(
+  uid: string,
+  customerId: string,
+  txId: string
+): Promise<void> {
+  const db = getFirebaseDb();
+  const txRef = transactionDocRef(uid, customerId, txId);
+  const cRef = customerDocRef(uid, customerId);
+
+  await runTransaction(db, async (tx) => {
+    const [cSnap, oldTxSnap] = await Promise.all([tx.get(cRef), tx.get(txRef)]);
+    if (!cSnap.exists() || !oldTxSnap.exists()) {
+      throw new Error('Transaction or customer record no longer exists.');
+    }
+
+    const oldData = oldTxSnap.data();
+    const oldNetPayable = roundMoney(
+      oldData.netPayable !== undefined
+        ? Number(oldData.netPayable)
+        : Math.max(0, Number(oldData.totalAmount ?? 0) - Number(oldData.oldExchangeAmount ?? 0))
+    );
+    const oldInitialPaid = roundMoney(Number(oldData.initialPaid ?? 0));
+
+    const prevBilled = roundMoney(Number(cSnap.data().totalBilled ?? 0));
+    const prevPaid = roundMoney(Number(cSnap.data().totalPaid ?? 0));
+
+    const nextBilled = roundMoney(Math.max(0, prevBilled - oldNetPayable));
+    const nextPaid = roundMoney(Math.max(0, prevPaid - oldInitialPaid));
+    const nextBalance = roundMoney(nextBilled - nextPaid);
+
+    tx.delete(txRef);
+    tx.update(cRef, {
+      totalBilled: nextBilled,
+      totalPaid: nextPaid,
+      balanceDue: nextBalance,
+    });
+  });
+
+  await syncCustomerDerivedMetadata(uid, customerId);
+}
+
+export async function addJamaPayment(
+  uid: string,
+  customerId: string,
+  input: PaymentInput
+): Promise<string> {
+  const db = getFirebaseDb();
+  const payRef = doc(paymentsCollectionRef(uid, customerId));
+  const cRef = customerDocRef(uid, customerId);
+  const amount = roundMoney(input.amount);
+  const nowMs = Date.now();
+
+  const payPayload = {
+    date: Timestamp.fromMillis(input.date),
+    amount,
+    mode: input.mode,
+    linkedTxId: input.linkedTxId,
+    notes: input.notes.trim(),
+    createdAt: Timestamp.fromMillis(nowMs),
+  };
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const cSnap = await tx.get(cRef);
+      if (!cSnap.exists()) {
+        throw new Error('Customer record not found.');
+      }
+      const cData = cSnap.data();
+      const prevBilled = roundMoney(Number(cData.totalBilled ?? 0));
+      const prevPaid = roundMoney(Number(cData.totalPaid ?? 0));
+      const prevLastDate = toEpochMs(cData.lastTransactionDate, 0);
+
+      const nextPaid = roundMoney(prevPaid + amount);
+      const nextBalance = roundMoney(prevBilled - nextPaid);
+
+      tx.set(payRef, payPayload);
+      tx.update(cRef, {
+        totalPaid: nextPaid,
+        balanceDue: nextBalance,
+        lastTransactionDate: Timestamp.fromMillis(Math.max(prevLastDate, input.date)),
+      });
+    });
+  } catch (err) {
+    if (!isOfflineTransactionError(err)) throw err;
+    const batch = writeBatch(db);
+    batch.set(payRef, payPayload);
+    batch.update(cRef, {
+      totalPaid: increment(amount),
+      balanceDue: increment(-amount),
+      lastTransactionDate: Timestamp.fromMillis(input.date),
+    });
+    await batch.commit();
+  }
+
+  return payRef.id;
+}
+
+export async function updateJamaPayment(
+  uid: string,
+  customerId: string,
+  paymentId: string,
+  input: PaymentInput
+): Promise<void> {
+  const db = getFirebaseDb();
+  const payRef = paymentDocRef(uid, customerId, paymentId);
+  const cRef = customerDocRef(uid, customerId);
+  const amount = roundMoney(input.amount);
+
+  await runTransaction(db, async (tx) => {
+    const [cSnap, oldPaySnap] = await Promise.all([tx.get(cRef), tx.get(payRef)]);
+    if (!cSnap.exists() || !oldPaySnap.exists()) {
+      throw new Error('Payment or customer record no longer exists.');
+    }
+    const oldAmount = roundMoney(Number(oldPaySnap.data().amount ?? 0));
+    const prevBilled = roundMoney(Number(cSnap.data().totalBilled ?? 0));
+    const prevPaid = roundMoney(Number(cSnap.data().totalPaid ?? 0));
+
+    const nextPaid = roundMoney(prevPaid + (amount - oldAmount));
+    const nextBalance = roundMoney(prevBilled - nextPaid);
+
+    tx.update(payRef, {
+      date: Timestamp.fromMillis(input.date),
+      amount,
+      mode: input.mode,
+      linkedTxId: input.linkedTxId,
+      notes: input.notes.trim(),
+    });
+    tx.update(cRef, {
+      totalPaid: nextPaid,
+      balanceDue: nextBalance,
+    });
+  });
+
+  await syncCustomerDerivedMetadata(uid, customerId);
+}
+
+export async function deleteJamaPayment(
+  uid: string,
+  customerId: string,
+  paymentId: string
+): Promise<void> {
+  const db = getFirebaseDb();
+  const payRef = paymentDocRef(uid, customerId, paymentId);
+  const cRef = customerDocRef(uid, customerId);
+
+  await runTransaction(db, async (tx) => {
+    const [cSnap, oldPaySnap] = await Promise.all([tx.get(cRef), tx.get(payRef)]);
+    if (!cSnap.exists() || !oldPaySnap.exists()) {
+      throw new Error('Payment or customer record no longer exists.');
+    }
+    const oldAmount = roundMoney(Number(oldPaySnap.data().amount ?? 0));
+    const prevBilled = roundMoney(Number(cSnap.data().totalBilled ?? 0));
+    const prevPaid = roundMoney(Number(cSnap.data().totalPaid ?? 0));
+
+    const nextPaid = roundMoney(Math.max(0, prevPaid - oldAmount));
+    const nextBalance = roundMoney(prevBilled - nextPaid);
+
+    tx.delete(payRef);
+    tx.update(cRef, {
+      totalPaid: nextPaid,
+      balanceDue: nextBalance,
+    });
+  });
+
+  await syncCustomerDerivedMetadata(uid, customerId);
+}
+
+export async function fetchAllLedgerDataForBackup(uid: string): Promise<{
+  customers: Customer[];
+  transactions: SaleTransaction[];
+  payments: JamaPayment[];
+}> {
+  const custSnap = await getDocs(customersCollectionRef(uid));
+  const customers = custSnap.docs.map((d) => mapCustomerDoc(d.id, d.data()));
+
+  const allTransactions: SaleTransaction[] = [];
+  const allPayments: JamaPayment[] = [];
+
+  await Promise.all(
+    customers.map(async (customer) => {
+      const [txSnap, paySnap] = await Promise.all([
+        getDocs(transactionsCollectionRef(uid, customer.id)),
+        getDocs(paymentsCollectionRef(uid, customer.id)),
+      ]);
+      const customerTxs = txSnap.docs.map((d) => mapSaleDoc(d.id, customer.id, d.data()));
+      const customerPays = paySnap.docs.map((d) => mapPaymentDoc(d.id, customer.id, d.data()));
+      allTransactions.push(...customerTxs);
+      allPayments.push(...customerPays);
+
+      await writeCachedLedger(uid, customer.id, {
+        transactions: customerTxs,
+        payments: customerPays,
+      });
+    })
+  );
+
+  customers.sort((a, b) => b.balanceDue - a.balanceDue);
+  allTransactions.sort((a, b) => b.date - a.date);
+  allPayments.sort((a, b) => b.date - a.date);
+
+  return {
+    customers,
+    transactions: allTransactions,
+    payments: allPayments,
+  };
+}

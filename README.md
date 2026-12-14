@@ -1,56 +1,28 @@
-# Welcome to your Expo app 👋
+# Khata Bahi — Jewellers Surya Kumar and Sons
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A production-ready **React Native (Expo + TypeScript + Expo Router)** udhaar & jewellery ledger app built for **Jewellers Surya Kumar and Sons** using **Firebase Free Tier (Spark Plan)**.
 
-## Get started
+## Features
+- **Dashboard Analytics:** Total Market Baaki, Total Jama Collected, Active Udhaar Customers, and Gaon-Wise (Village-Wise) Udhaar Breakdown cards (tap any village to open its pre-filtered Khata).
+- **Khata Register & Multi-Filter:** Instant search across Customer Name, Father's Name (`S/O`), Village (`Gaon`), and Phone; filter by Village, Baaki/Settled status, Metal (`Gold`, `Silver`, `Old Exchange`), Date Range (`All Time`, `Today`, `This Month`, `Last 3 Months`, `Custom`), and Sort options.
+- **Full Customer Ledger:** Segmented **Saman / Bills** & **Jama History (Installments)** with running balance, edit/delete support, and atomic `runTransaction` consistency (+ offline queued batch fallback).
+- **Jewellery Sale Form:** Item quick-chips (`Mangalsutra`, `Payal`, `Chain`, `Ring`, etc.), live Baaki preview, and collapsible Jewellery Details (Weight in grams, Metal Purity, Old Gold/Silver Exchange deduction).
+- **1-Click WhatsApp Reminder:** Opens `wa.me/91{phone}` with a customizable polite Hinglish ledger summary.
+- **1-Click Backups & PDF Slips:** Customer PDF slips (`expo-print` + `expo-sharing`), full Market Udhaar PDF report, Customer Summary CSV, and Full Ledger CSV backups.
+- **Security:** Firebase Email/Password authentication, strict `firestore.rules`, and optional 4-digit Quick App PIN stored in `expo-secure-store`.
 
-1. Install dependencies
-
+## Firebase Setup (100% Free Tier Spark Plan)
+1. Create a Firebase project in the [Firebase Console](https://console.firebase.google.com/).
+2. Enable **Authentication → Email/Password**.
+3. Create a **Cloud Firestore** database and deploy [`firestore.rules`](./firestore.rules):
    ```bash
-   npm install
+   firebase deploy --only firestore:rules
    ```
-
-2. Start the app
-
+4. Copy `.env.example` to `.env` and fill in your Firebase Web App config:
+   ```bash
+   cp .env.example .env
+   ```
+5. Start the app:
    ```bash
    npx expo start
    ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
-```
-
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
-
-### Other setup steps
-
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.

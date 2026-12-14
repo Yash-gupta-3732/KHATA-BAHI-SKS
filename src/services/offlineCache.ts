@@ -1,0 +1,82 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+import {
+  Customer,
+  DEFAULT_SHOP_PROFILE,
+  JamaPayment,
+  SaleTransaction,
+  ShopProfile,
+} from '@/types/khata';
+
+const keys = {
+  customers: (uid: string) => `khata_bahi:customers:${uid}`,
+  shopProfile: (uid: string) => `khata_bahi:shopProfile:${uid}`,
+  ledger: (uid: string, customerId: string) => `khata_bahi:ledger:${uid}:${customerId}`,
+};
+
+export async function readCachedCustomers(uid: string): Promise<Customer[] | null> {
+  try {
+    const raw = await AsyncStorage.getItem(keys.customers(uid));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as Customer[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function writeCachedCustomers(uid: string, customers: Customer[]): Promise<void> {
+  try {
+    await AsyncStorage.setItem(keys.customers(uid), JSON.stringify(customers));
+  } catch {
+    // Ignore storage quota errors silently
+  }
+}
+
+export async function readCachedShopProfile(uid: string): Promise<ShopProfile> {
+  try {
+    const raw = await AsyncStorage.getItem(keys.shopProfile(uid));
+    if (!raw) return DEFAULT_SHOP_PROFILE;
+    return { ...DEFAULT_SHOP_PROFILE, ...(JSON.parse(raw) as Partial<ShopProfile>) };
+  } catch {
+    return DEFAULT_SHOP_PROFILE;
+  }
+}
+
+export async function writeCachedShopProfile(uid: string, profile: ShopProfile): Promise<void> {
+  try {
+    await AsyncStorage.setItem(keys.shopProfile(uid), JSON.stringify(profile));
+  } catch {
+    // Ignore storage quota errors silently
+  }
+}
+
+export interface CachedCustomerLedger {
+  transactions: SaleTransaction[];
+  payments: JamaPayment[];
+}
+
+export async function readCachedLedger(
+  uid: string,
+  customerId: string
+): Promise<CachedCustomerLedger | null> {
+  try {
+    const raw = await AsyncStorage.getItem(keys.ledger(uid, customerId));
+    if (!raw) return null;
+    return JSON.parse(raw) as CachedCustomerLedger;
+  } catch {
+    return null;
+  }
+}
+
+export async function writeCachedLedger(
+  uid: string,
+  customerId: string,
+  ledger: CachedCustomerLedger
+): Promise<void> {
+  try {
+    await AsyncStorage.setItem(keys.ledger(uid, customerId), JSON.stringify(ledger));
+  } catch {
+    // Ignore storage quota errors silently
+  }
+}
