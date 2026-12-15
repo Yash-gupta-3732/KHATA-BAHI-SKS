@@ -2,14 +2,16 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+
+import { KeyboardScrollView } from '@/components/KeyboardScrollView';
 
 import { Palette, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
@@ -162,7 +164,7 @@ export default function SettingsScreen() {
   };
 
   return (
-    <ScrollView
+    <KeyboardScrollView
       style={styles.root}
       contentContainerStyle={styles.scrollContent}
       showsVerticalScrollIndicator={false}>
@@ -387,7 +389,7 @@ export default function SettingsScreen() {
         transparent
         animationType="fade"
         onRequestClose={() => setPinModalVisible(false)}>
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView behavior="padding" style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Set 4-Digit Shop PIN</Text>
             <Text style={styles.label}>New PIN (4 digits)</Text>
@@ -421,9 +423,9 @@ export default function SettingsScreen() {
               </Pressable>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
-    </ScrollView>
+    </KeyboardScrollView>
   );
 }
 

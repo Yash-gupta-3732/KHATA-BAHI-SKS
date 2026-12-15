@@ -3,15 +3,14 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+
+import { KeyboardScrollView } from '@/components/KeyboardScrollView';
 
 import { Palette, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useShopData } from '@/context/ShopDataContext';
@@ -109,17 +108,16 @@ export default function AddOrEditCustomerScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.root}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <View style={styles.root}>
       <Stack.Screen
         options={{
           title: existing ? 'Edit Customer' : 'Naya Grahak (New Customer)',
         }}
       />
-      <ScrollView
+      <KeyboardScrollView
+        style={styles.root}
         contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled">
+        showsVerticalScrollIndicator={false}>
         <View style={styles.card}>
           <Text style={styles.label}>Grahak ka Naam (Customer Name) *</Text>
           <TextInput
@@ -245,8 +243,8 @@ export default function AddOrEditCustomerScreen() {
             <Text style={styles.deleteBtnText}>Grahak Delete Karein</Text>
           </Pressable>
         )}
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </KeyboardScrollView>
+    </View>
   );
 }
 

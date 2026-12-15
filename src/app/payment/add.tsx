@@ -3,8 +3,6 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,6 +12,7 @@ import {
 } from 'react-native';
 
 import { DateField } from '@/components/DateField';
+import { KeyboardScrollView } from '@/components/KeyboardScrollView';
 import { Palette, Radii, Shadows, Spacing } from '@/constants/theme';
 import { useShopData } from '@/context/ShopDataContext';
 import { PAYMENT_MODE_OPTIONS, PaymentMode, SaleTransaction } from '@/types/khata';
@@ -117,17 +116,16 @@ export default function AddOrEditPaymentScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.root}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <View style={styles.root}>
       <Stack.Screen
         options={{
           title: isEditing ? 'Edit Jama Entry' : 'Paisa Jama (Installment)',
         }}
       />
-      <ScrollView
+      <KeyboardScrollView
+        style={styles.root}
         contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled">
+        showsVerticalScrollIndicator={false}>
         {/* Customer Picker when opened from Quick Jama */}
         {!initialCustomerId && !isEditing && (
           <View style={styles.card}>
@@ -324,8 +322,8 @@ export default function AddOrEditPaymentScreen() {
             </>
           )}
         </Pressable>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </KeyboardScrollView>
+    </View>
   );
 }
 

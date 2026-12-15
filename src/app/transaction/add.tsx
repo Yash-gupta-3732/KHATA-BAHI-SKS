@@ -3,8 +3,6 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,6 +12,7 @@ import {
 } from 'react-native';
 
 import { DateField } from '@/components/DateField';
+import { KeyboardScrollView } from '@/components/KeyboardScrollView';
 import { Palette, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useShopData } from '@/context/ShopDataContext';
 import {
@@ -141,17 +140,16 @@ export default function AddOrEditSaleScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.root}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <View style={styles.root}>
       <Stack.Screen
         options={{
           title: isEditing ? 'Edit Saman Bill' : 'Saman Jodein (Add Sale)',
         }}
       />
-      <ScrollView
+      <KeyboardScrollView
+        style={styles.root}
         contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled">
+        showsVerticalScrollIndicator={false}>
         {customer && (
           <View style={styles.customerBanner}>
             <Ionicons name="person-circle-outline" size={20} color={Palette.maroon} />
@@ -342,8 +340,8 @@ export default function AddOrEditSaleScreen() {
             </>
           )}
         </Pressable>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </KeyboardScrollView>
+    </View>
   );
 }
 

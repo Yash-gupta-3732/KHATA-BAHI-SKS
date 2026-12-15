@@ -2,16 +2,16 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { KeyboardScrollView } from '@/components/KeyboardScrollView';
 
 import { isFirebaseConfigured } from '@/config/firebase';
 import { Palette, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
@@ -133,12 +133,10 @@ export default function LoginScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <KeyboardAvoidingView
+      <KeyboardScrollView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled">
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}>
           <View style={styles.brandBanner}>
             <View style={styles.crest}>
               <Ionicons name="diamond" size={34} color={Palette.gold} />
@@ -294,8 +292,7 @@ export default function LoginScreen() {
           <Text style={styles.footerNote}>
             Firebase Free Tier (Spark Plan) • Offline Persistence Ready
           </Text>
-        </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardScrollView>
     </SafeAreaView>
   );
 }
