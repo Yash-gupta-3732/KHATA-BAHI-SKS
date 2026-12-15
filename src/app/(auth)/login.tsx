@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -50,6 +50,16 @@ export default function LoginScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [lockSeconds, setLockSeconds] = useState(0);
+
+  useEffect(() => {
+    if (lockSeconds <= 0) return;
+    const timer = setTimeout(() => {
+      setLockSeconds((s) => Math.max(0, s - 1));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [lockSeconds]);
 
   const handleClearPreviousCredentials = async () => {
     setClearing(true);
@@ -90,8 +100,10 @@ export default function LoginScreen() {
   };
 
   const handleSubmit = async () => {
+    if (lockSeconds > 0) return;
     setErrorMsg('');
-    if (!email.trim() || !password) {
+    const sanitizedEmail = email.replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200D\uFEFF]/g, '').trim().slice(0, 120);
+    if (!sanitizedEmail || !password) {
       setErrorMsg('Kripya Shop Email aur password dono daalein.');
       return;
     }
@@ -102,9 +114,18 @@ export default function LoginScreen() {
 
     setSubmitting(true);
     try {
-      await signIn(email, password);
+      await signIn(sanitizedEmail, password);
+      setFailedAttempts(0);
     } catch (err) {
-      setErrorMsg(formatAuthError(err));
+      const nextFailures = failedAttempts + 1;
+      if (nextFailures >= 5) {
+        setFailedAttempts(0);
+        setLockSeconds(30);
+        setErrorMsg('Bahut zyada failed attempts — 30s baad dobara koshish karein.');
+      } else {
+        setFailedAttempts(nextFailures);
+        setErrorMsg(formatAuthError(err));
+      }
     } finally {
       setSubmitting(false);
     }
@@ -219,7 +240,14 @@ export default function LoginScreen() {
               </Pressable>
             </View>
 
-            {errorMsg ? (
+            {lockSeconds > 0 ? (
+              <View style={styles.errorBox}>
+                <Ionicons name="lock-closed" size={18} color={Palette.baakiRed} />
+                <Text style={styles.errorText}>
+                  Security Cooldown: {lockSeconds}s baad dobara login koshish karein.
+                </Text>
+              </View>
+            ) : errorMsg ? (
               <View style={styles.errorBox}>
                 <Ionicons name="alert-circle" size={18} color={Palette.baakiRed} />
                 <Text style={styles.errorText}>{errorMsg}</Text>
@@ -228,18 +256,20 @@ export default function LoginScreen() {
 
             <Pressable
               onPress={() => void handleSubmit()}
-              disabled={submitting}
+              disabled={submitting || lockSeconds > 0}
               style={({ pressed }) => [
                 styles.submitBtn,
                 pressed && styles.submitBtnPressed,
-                submitting && styles.submitBtnDisabled,
+                (submitting || lockSeconds > 0) && styles.submitBtnDisabled,
               ]}>
               {submitting ? (
                 <ActivityIndicator color={Palette.white} />
               ) : (
                 <>
                   <Ionicons name="shield-checkmark-outline" size={18} color={Palette.goldLight} />
-                  <Text style={styles.submitText}>Khata Kholen (Sign In)</Text>
+                  <Text style={styles.submitText}>
+                    {lockSeconds > 0 ? `Locked (${lockSeconds}s)` : 'Khata Kholen (Sign In)'}
+                  </Text>
                 </>
               )}
             </Pressable>

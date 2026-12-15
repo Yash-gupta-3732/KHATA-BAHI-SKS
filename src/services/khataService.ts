@@ -77,32 +77,76 @@ function isOfflineTransactionError(error: unknown): boolean {
   );
 }
 
+function assertSafeSegment(segment: string, label: string): string {
+  const cleaned = segment.trim();
+  if (!cleaned || cleaned.includes('/') || cleaned.includes('..') || cleaned.length > 128) {
+    throw new Error(`Invalid ${label} identifier.`);
+  }
+  return cleaned;
+}
+
 function shopProfileRef(uid: string) {
-  return doc(getFirebaseDb(), 'users', uid, 'settings', 'shopProfile');
+  return doc(getFirebaseDb(), 'users', assertSafeSegment(uid, 'user'), 'settings', 'shopProfile');
 }
 
 function customersCollectionRef(uid: string) {
-  return collection(getFirebaseDb(), 'users', uid, 'customers');
+  return collection(getFirebaseDb(), 'users', assertSafeSegment(uid, 'user'), 'customers');
 }
 
 function customerDocRef(uid: string, customerId: string) {
-  return doc(getFirebaseDb(), 'users', uid, 'customers', customerId);
+  return doc(
+    getFirebaseDb(),
+    'users',
+    assertSafeSegment(uid, 'user'),
+    'customers',
+    assertSafeSegment(customerId, 'customer')
+  );
 }
 
 function transactionsCollectionRef(uid: string, customerId: string) {
-  return collection(getFirebaseDb(), 'users', uid, 'customers', customerId, 'transactions');
+  return collection(
+    getFirebaseDb(),
+    'users',
+    assertSafeSegment(uid, 'user'),
+    'customers',
+    assertSafeSegment(customerId, 'customer'),
+    'transactions'
+  );
 }
 
 function transactionDocRef(uid: string, customerId: string, txId: string) {
-  return doc(getFirebaseDb(), 'users', uid, 'customers', customerId, 'transactions', txId);
+  return doc(
+    getFirebaseDb(),
+    'users',
+    assertSafeSegment(uid, 'user'),
+    'customers',
+    assertSafeSegment(customerId, 'customer'),
+    'transactions',
+    assertSafeSegment(txId, 'transaction')
+  );
 }
 
 function paymentsCollectionRef(uid: string, customerId: string) {
-  return collection(getFirebaseDb(), 'users', uid, 'customers', customerId, 'payments');
+  return collection(
+    getFirebaseDb(),
+    'users',
+    assertSafeSegment(uid, 'user'),
+    'customers',
+    assertSafeSegment(customerId, 'customer'),
+    'payments'
+  );
 }
 
 function paymentDocRef(uid: string, customerId: string, paymentId: string) {
-  return doc(getFirebaseDb(), 'users', uid, 'customers', customerId, 'payments', paymentId);
+  return doc(
+    getFirebaseDb(),
+    'users',
+    assertSafeSegment(uid, 'user'),
+    'customers',
+    assertSafeSegment(customerId, 'customer'),
+    'payments',
+    assertSafeSegment(paymentId, 'payment')
+  );
 }
 
 function mapCustomerDoc(id: string, data: Record<string, unknown>): Customer {

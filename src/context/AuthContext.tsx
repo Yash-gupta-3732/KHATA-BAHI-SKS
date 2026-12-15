@@ -8,7 +8,13 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { AppState, AppStateStatus } from 'react-native';
 
 import { allowedShopEmail, getFirebaseAuth, isFirebaseConfigured } from '@/config/firebase';
-import { clearAppPin, getAppPin, setAppPin, verifyAppPin } from '@/services/pinService';
+import {
+  PinVerifyResult,
+  clearAppPin,
+  getAppPin,
+  setAppPin,
+  verifyAppPinDetailed,
+} from '@/services/pinService';
 
 interface AuthContextValue {
   user: User | null;
@@ -20,7 +26,7 @@ interface AuthContextValue {
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   enterDemoMode: () => void;
-  unlockWithPin: (pin: string) => Promise<boolean>;
+  unlockWithPin: (pin: string) => Promise<PinVerifyResult>;
   enablePin: (pin: string) => Promise<void>;
   disablePin: () => Promise<void>;
   lockAppNow: () => void;
@@ -129,13 +135,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const unlockWithPin = useCallback(
-    async (attempt: string) => {
-      if (!activeUid) return false;
-      const valid = await verifyAppPin(activeUid, attempt);
-      if (valid) {
+    async (attempt: string): Promise<PinVerifyResult> => {
+      if (!activeUid) {
+        return { valid: false, lockedRemainingMs: 0, attemptsRemaining: 0 };
+      }
+      const res = await verifyAppPinDetailed(activeUid, attempt);
+      if (res.valid) {
         setIsPinLocked(false);
       }
-      return valid;
+      return res;
     },
     [activeUid]
   );

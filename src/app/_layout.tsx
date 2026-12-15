@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
+import { ConfirmDialogHost } from '@/components/ConfirmDialogHost';
 import { PinLockScreen } from '@/components/PinLockScreen';
 import { Palette } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
@@ -81,6 +82,7 @@ export default function RootLayout() {
       <ShopDataProvider>
         <StatusBar style="light" />
         <RootNavigator />
+        <ConfirmDialogHost />
       </ShopDataProvider>
     </AuthProvider>
   );

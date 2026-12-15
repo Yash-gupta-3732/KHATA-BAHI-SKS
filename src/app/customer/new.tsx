@@ -41,9 +41,9 @@ export default function AddOrEditCustomerScreen() {
   const handleDelete = () => {
     if (!existing) return;
     confirmAction({
-      title: 'Delete Grahak?',
-      message: `Kya aap "${existing.name}" aur unka poora Saman + Jama hisab delete karna chahte hain?`,
-      confirmText: 'Delete Grahak',
+      title: 'Are you sure?',
+      message: `Customer "${existing.name}" aur unka poora Saman + Jama hisab permanently delete ho jayega aur wapas recover nahi hoga.`,
+      confirmText: 'Delete Permanently',
       destructive: true,
       onConfirm: async () => {
         setSaving(true);

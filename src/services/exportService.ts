@@ -27,7 +27,9 @@ function escapeHtml(text: string): string {
 }
 
 function escapeCsvCell(value: string | number | null | undefined): string {
-  const str = value === null || value === undefined ? '' : String(value);
+  const raw = value === null || value === undefined ? '' : String(value);
+  // Prevent CSV Formula Injection (OWASP) when opened in Excel / Google Sheets
+  const str = /^[\s\u0000]*[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -76,6 +78,7 @@ async function printHtmlOnWeb(html: string, filename: string): Promise<void> {
   document.title = cleanTitle;
 
   const iframe = document.createElement('iframe');
+  iframe.setAttribute('sandbox', 'allow-modals allow-same-origin');
   iframe.style.position = 'fixed';
   iframe.style.right = '0';
   iframe.style.bottom = '0';

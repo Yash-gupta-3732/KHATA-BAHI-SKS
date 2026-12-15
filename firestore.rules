@@ -2,23 +2,61 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    function isNonNegNumber(val) {
+      return (val is int || val is float) && val >= 0;
+    }
+
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
     // Strictly isolate every shop account to its authenticated Firebase user ID
+    // and enforce server-side schema + bounds validation against malformed payloads.
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if isOwner(userId);
 
       match /settings/{settingId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read: if isOwner(userId);
+        allow write: if isOwner(userId)
+          && (!('shopName' in request.resource.data) || isBoundedString(request.resource.data.shopName, 160))
+          && (!('shopPhone' in request.resource.data) || isBoundedString(request.resource.data.shopPhone, 25))
+          && (!('shopAddress' in request.resource.data) || isBoundedString(request.resource.data.shopAddress, 400))
+          && (!('whatsappTemplate' in request.resource.data) || isBoundedString(request.resource.data.whatsappTemplate, 2000));
       }
 
       match /customers/{customerId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && isBoundedString(request.resource.data.name, 140)
+          && request.resource.data.name.size() > 0
+          && (!('fatherName' in request.resource.data) || isBoundedString(request.resource.data.fatherName, 140))
+          && (!('village' in request.resource.data) || isBoundedString(request.resource.data.village, 140))
+          && (!('phone' in request.resource.data) || isBoundedString(request.resource.data.phone, 20))
+          && (!('totalBilled' in request.resource.data) || isNonNegNumber(request.resource.data.totalBilled))
+          && (!('totalPaid' in request.resource.data) || isNonNegNumber(request.resource.data.totalPaid));
 
         match /transactions/{txId} {
-          allow read, write: if request.auth != null && request.auth.uid == userId;
+          allow read, delete: if isOwner(userId);
+          allow create, update: if isOwner(userId)
+            && isBoundedString(request.resource.data.itemName, 180)
+            && request.resource.data.itemName.size() > 0
+            && isNonNegNumber(request.resource.data.totalAmount)
+            && (!('oldExchangeAmount' in request.resource.data) || isNonNegNumber(request.resource.data.oldExchangeAmount))
+            && (!('initialPaid' in request.resource.data) || isNonNegNumber(request.resource.data.initialPaid))
+            && (!('notes' in request.resource.data) || isBoundedString(request.resource.data.notes, 600));
         }
 
         match /payments/{paymentId} {
-          allow read, write: if request.auth != null && request.auth.uid == userId;
+          allow read, delete: if isOwner(userId);
+          allow create, update: if isOwner(userId)
+            && isNonNegNumber(request.resource.data.amount)
+            && request.resource.data.amount > 0
+            && (!('mode' in request.resource.data) || request.resource.data.mode in ['Cash', 'UPI', 'Bank Transfer', 'Old Gold Adjustment'])
+            && (!('notes' in request.resource.data) || isBoundedString(request.resource.data.notes, 600));
         }
       }
     }

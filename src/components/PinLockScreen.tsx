@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -10,18 +10,37 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Palette, Radii, Spacing, Typography } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { getPinLockoutRemainingMs } from '@/services/pinService';
 import { confirmAction } from '@/utils/dialogs';
 
 const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'] as const;
 
 export function PinLockScreen() {
-  const { unlockWithPin, signOut } = useAuth();
+  const { uid, unlockWithPin, signOut } = useAuth();
   const [pin, setPin] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [checking, setChecking] = useState(false);
+  const [lockSeconds, setLockSeconds] = useState(0);
+
+  useEffect(() => {
+    if (!uid) return;
+    void getPinLockoutRemainingMs(uid).then((ms) => {
+      if (ms > 0) {
+        setLockSeconds(Math.ceil(ms / 1000));
+      }
+    });
+  }, [uid]);
+
+  useEffect(() => {
+    if (lockSeconds <= 0) return;
+    const timer = setTimeout(() => {
+      setLockSeconds((s) => Math.max(0, s - 1));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [lockSeconds]);
 
   const handleDigit = async (d: string) => {
-    if (checking) return;
+    if (checking || lockSeconds > 0) return;
     setErrorMsg('');
     if (d === 'del') {
       setPin((prev) => prev.slice(0, -1));
@@ -33,11 +52,17 @@ export function PinLockScreen() {
 
     if (next.length === 4) {
       setChecking(true);
-      const ok = await unlockWithPin(next);
+      const res = await unlockWithPin(next);
       setChecking(false);
-      if (!ok) {
-        setErrorMsg('Galat PIN — Dobara koshish karein');
+      if (!res.valid) {
         setPin('');
+        if (res.lockedRemainingMs > 0) {
+          const secs = Math.ceil(res.lockedRemainingMs / 1000);
+          setLockSeconds(secs);
+          setErrorMsg(`Bahut zyada galat tries — ${secs}s baad dobara koshish karein.`);
+        } else {
+          setErrorMsg(`Galat PIN (${res.attemptsRemaining} tries remaining)`);
+        }
       }
     }
   };
@@ -69,7 +94,15 @@ export function PinLockScreen() {
         })}
       </View>
 
-      {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : <View style={styles.errorPlaceholder} />}
+      {lockSeconds > 0 ? (
+        <Text style={styles.errorText}>
+          Too many wrong PIN attempts — {lockSeconds}s baad dobara koshish karein.
+        </Text>
+      ) : errorMsg ? (
+        <Text style={styles.errorText}>{errorMsg}</Text>
+      ) : (
+        <View style={styles.errorPlaceholder} />
+      )}
 
       <View style={styles.keypad}>
         {DIGITS.map((item, idx) => {

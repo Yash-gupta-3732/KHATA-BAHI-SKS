@@ -151,9 +151,9 @@ export default function CustomerDetailScreen() {
 
   const handleDeleteCustomer = () => {
     confirmAction({
-      title: 'Delete Grahak?',
-      message: `Kya aap "${customer.name}" aur unka poora Saman + Jama hisab hamesha ke liye delete karna chahte hain?`,
-      confirmText: 'Delete',
+      title: 'Are you sure?',
+      message: `Customer "${customer.name}" aur unka poora Saman + Jama hisab permanently delete ho jayega aur wapas recover nahi hoga.`,
+      confirmText: 'Delete Permanently',
       destructive: true,
       onConfirm: async () => {
         try {
@@ -168,9 +168,9 @@ export default function CustomerDetailScreen() {
 
   const handleDeleteSale = (tx: SaleTransaction) => {
     confirmAction({
-      title: 'Delete Bill Entry?',
-      message: `"${tx.itemName}" (${formatINR(tx.netPayable)}) hatane par customer totals automatic update ho jayenge.`,
-      confirmText: 'Delete',
+      title: 'Are you sure?',
+      message: `Item "${tx.itemName}" (${formatINR(tx.totalAmount)}) permanently delete ho jayega. Baaki hisab automatic recalculate hoga.`,
+      confirmText: 'Delete Permanently',
       destructive: true,
       onConfirm: async () => {
         try {
@@ -184,9 +184,9 @@ export default function CustomerDetailScreen() {
 
   const handleDeletePayment = (pay: JamaPayment) => {
     confirmAction({
-      title: 'Delete Jama Entry?',
-      message: `${formatINR(pay.amount)} (${formatDateDDMMMYYYY(pay.date)}) delete karne par Baaki automatic recalculate hogi.`,
-      confirmText: 'Delete',
+      title: 'Are you sure?',
+      message: `Jama entry ${formatINR(pay.amount)} (${formatDateDDMMMYYYY(pay.date)}) permanently delete ho jayegi. Baaki balance automatic update hoga.`,
+      confirmText: 'Delete Permanently',
       destructive: true,
       onConfirm: async () => {
         try {
