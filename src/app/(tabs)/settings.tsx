@@ -25,6 +25,7 @@ import { DEFAULT_WHATSAPP_TEMPLATE } from '@/types/khata';
 
 const TEMPLATE_TOKENS = [
   '{customerName}',
+  '{relation}',
   '{fatherName}',
   '{village}',
   '{totalBilled}',

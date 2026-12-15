@@ -1,4 +1,28 @@
-import { Customer, MetalPurity, ShopProfile } from '@/types/khata';
+import { Customer, MetalPurity, RelationType, ShopProfile } from '@/types/khata';
+
+export function resolveRelationType(customer: {
+  relationType?: RelationType;
+  fatherName?: string;
+}): RelationType {
+  if (customer.relationType === 'W/O') return 'W/O';
+  if (customer.relationType === 'S/O') return 'S/O';
+  if (/^\s*w\/o\b/i.test(customer.fatherName || '')) return 'W/O';
+  return 'S/O';
+}
+
+export function stripRelationPrefix(name: string): string {
+  return name.replace(/^\s*(?:s\/o|w\/o)\s*[:.-]?\s*/i, '').trim();
+}
+
+export function formatCustomerRelation(
+  customer: { relationType?: RelationType; fatherName?: string },
+  emptyFallback = '-'
+): string {
+  const rel = resolveRelationType(customer);
+  const cleanName = stripRelationPrefix(customer.fatherName || '');
+  if (!cleanName) return `${rel} ${emptyFallback}`;
+  return `${rel} ${cleanName}`;
+}
 
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
@@ -122,12 +146,16 @@ export function buildWhatsAppReminderText(
   const template = shopProfile.whatsappTemplate?.trim() || '';
   const recentSaman =
     latestItemOverride || customer.latestItemSummary || 'Purana Khata / Ledger Balance';
+  const relType = resolveRelationType(customer);
+  const cleanGuardian = stripRelationPrefix(customer.fatherName || '') || '-';
+  const relationLine = formatCustomerRelation(customer);
 
   const replacements: Record<string, string> = {
     '{customerName}': customer.name,
     '{Customer Name}': customer.name,
-    '{fatherName}': customer.fatherName || '-',
-    '{Father Name}': customer.fatherName || '-',
+    '{relation}': relType,
+    '{fatherName}': cleanGuardian,
+    '{Father Name}': cleanGuardian,
     '{village}': customer.village || '-',
     '{Village}': customer.village || '-',
     '{shopName}': shopProfile.shopName || 'Jewellers Surya Kumar and Sons',
@@ -139,10 +167,11 @@ export function buildWhatsAppReminderText(
   };
 
   if (!template) {
-    return `Namaste ${customer.name} ji (S/O ${customer.fatherName || '-'}, ${customer.village}),\n\n*${shopProfile.shopName}*\nAapka Khata Vivaran:\n• Kul Kharidari: ${formatINR(customer.totalBilled)}\n• Kul Jama: ${formatINR(customer.totalPaid)}\n• *Shesh Baaki: ${formatINR(customer.balanceDue)}*\n\nRecent Saman: ${recentSaman}\nKripya suvidha anusar shesh rashi jama karwayein. Dhanyawad!`;
+    return `Namaste ${customer.name} ji (${relationLine}, ${customer.village}),\n\n*${shopProfile.shopName}*\nAapka Khata Vivaran:\n• Kul Kharidari: ${formatINR(customer.totalBilled)}\n• Kul Jama: ${formatINR(customer.totalPaid)}\n• *Shesh Baaki: ${formatINR(customer.balanceDue)}*\n\nRecent Saman: ${recentSaman}\nKripya suvidha anusar shesh rashi jama karwayein. Dhanyawad!`;
   }
 
-  let message = template;
+  // Upgrade legacy "S/O {fatherName}" or "W/O {fatherName}" templates automatically
+  let message = template.replace(/\b(?:S\/O|W\/O)\s*\{fatherName\}/gi, relationLine);
   for (const [token, value] of Object.entries(replacements)) {
     message = message.split(token).join(value);
   }

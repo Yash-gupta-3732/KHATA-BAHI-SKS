@@ -15,8 +15,15 @@ import {
 
 import { Palette, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useShopData } from '@/context/ShopDataContext';
+import { RELATION_TYPE_OPTIONS, RelationType } from '@/types/khata';
 import { confirmAction, showAlert } from '@/utils/dialogs';
-import { isValidIndianPhone, normalizeVillage, sanitizeIndianPhone } from '@/utils/format';
+import {
+  isValidIndianPhone,
+  normalizeVillage,
+  resolveRelationType,
+  sanitizeIndianPhone,
+  stripRelationPrefix,
+} from '@/utils/format';
 
 export default function AddOrEditCustomerScreen() {
   const router = useRouter();
@@ -27,6 +34,7 @@ export default function AddOrEditCustomerScreen() {
 
   const [draft, setDraft] = useState<{
     name?: string;
+    relationType?: RelationType;
     fatherName?: string;
     village?: string;
     phone?: string;
@@ -34,7 +42,10 @@ export default function AddOrEditCustomerScreen() {
   const [saving, setSaving] = useState(false);
 
   const name = draft.name ?? existing?.name ?? '';
-  const fatherName = draft.fatherName ?? existing?.fatherName ?? '';
+  const relationType: RelationType =
+    draft.relationType ?? (existing ? resolveRelationType(existing) : 'S/O');
+  const fatherName =
+    draft.fatherName ?? (existing ? stripRelationPrefix(existing.fatherName) : '');
   const village = draft.village ?? existing?.village ?? '';
   const phone = draft.phone ?? existing?.phone ?? '';
 
@@ -78,7 +89,8 @@ export default function AddOrEditCustomerScreen() {
     try {
       const payload = {
         name: name.trim(),
-        fatherName: fatherName.trim(),
+        relationType,
+        fatherName: stripRelationPrefix(fatherName),
         village: normalizeVillage(village),
         phone: cleanPhone,
       };
@@ -119,11 +131,37 @@ export default function AddOrEditCustomerScreen() {
             style={styles.input}
           />
 
-          <Text style={styles.label}>Pitaji / Pati ka Naam (S/O or W/O)</Text>
+          <Text style={styles.label}>Relation Type (S/O ya W/O — ek chunein)</Text>
+          <View style={styles.relationRow}>
+            {RELATION_TYPE_OPTIONS.map((opt) => {
+              const active = relationType === opt;
+              return (
+                <Pressable
+                  key={opt}
+                  onPress={() => setDraft((d) => ({ ...d, relationType: opt }))}
+                  style={[styles.relationPill, active && styles.relationPillActive]}>
+                  <View style={[styles.radioDot, active && styles.radioDotActive]}>
+                    {active ? <View style={styles.radioInner} /> : null}
+                  </View>
+                  <Text style={[styles.relationText, active && styles.relationTextActive]}>
+                    {opt === 'S/O' ? 'S/O (Pitaji / Father)' : 'W/O (Pati / Husband)'}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <Text style={styles.label}>
+            {relationType === 'W/O' ? 'Pati ka Naam (W/O)' : 'Pitaji ka Naam (S/O)'}
+          </Text>
           <TextInput
             value={fatherName}
             onChangeText={(t) => setDraft((d) => ({ ...d, fatherName: t }))}
-            placeholder="e.g., Shri Ramashankar Verma"
+            placeholder={
+              relationType === 'W/O'
+                ? 'e.g., Shri Rajeshwar Prasad'
+                : 'e.g., Shri Ramashankar Verma'
+            }
             placeholderTextColor={Palette.textMuted}
             autoCapitalize="words"
             style={styles.input}
@@ -235,6 +273,53 @@ const styles = StyleSheet.create({
     color: Palette.textSecondary,
     marginBottom: 6,
     marginTop: Spacing.sm,
+  },
+  relationRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  relationPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 11,
+    borderRadius: Radii.md,
+    backgroundColor: Palette.ivoryBg,
+    borderWidth: 1,
+    borderColor: Palette.ivoryBorder,
+  },
+  relationPillActive: {
+    backgroundColor: Palette.maroonTint,
+    borderColor: Palette.maroon,
+  },
+  radioDot: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    borderColor: Palette.textMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioDotActive: {
+    borderColor: Palette.maroon,
+  },
+  radioInner: {
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    backgroundColor: Palette.maroon,
+  },
+  relationText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: Palette.textSecondary,
+  },
+  relationTextActive: {
+    color: Palette.maroon,
   },
   input: {
     backgroundColor: Palette.ivoryBg,

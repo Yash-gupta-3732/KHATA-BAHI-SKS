@@ -49,9 +49,11 @@ import {
   isValidIndianPhone,
   mapPurityToMetalCategory,
   normalizeVillage,
+  resolveRelationType,
   sanitizeIndianPhone,
   startOfDayMs,
   startOfMonthMs,
+  stripRelationPrefix,
 } from '@/utils/format';
 import { computeCustomerTotalsFromLedger } from '@/utils/ledger';
 
@@ -79,6 +81,7 @@ function buildInitialDemoData(): {
       {
         id: 'demo-c1',
         name: 'Ramesh Verma',
+        relationType: 'S/O',
         fatherName: 'Shri Ramashankar Verma',
         village: 'Ramnagar',
         phone: '9876543210',
@@ -94,7 +97,8 @@ function buildInitialDemoData(): {
       {
         id: 'demo-c2',
         name: 'Sunita Devi',
-        fatherName: 'W/O Rajeshwar Prasad',
+        relationType: 'W/O',
+        fatherName: 'Rajeshwar Prasad',
         village: 'Bishunpur',
         phone: '9839011223',
         totalBilled: 24000,
@@ -109,6 +113,7 @@ function buildInitialDemoData(): {
       {
         id: 'demo-c3',
         name: 'Mahesh Yadav',
+        relationType: 'S/O',
         fatherName: 'Shri Sukhdev Yadav',
         village: 'Ramnagar',
         phone: '9415098765',
@@ -492,7 +497,11 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         const newCustomer: Customer = {
           id,
           name: input.name.trim(),
-          fatherName: input.fatherName.trim(),
+          relationType: resolveRelationType({
+            relationType: input.relationType,
+            fatherName: input.fatherName,
+          }),
+          fatherName: stripRelationPrefix(input.fatherName),
           village: normalizeVillage(input.village),
           phone: sanitizeIndianPhone(input.phone),
           totalBilled: 0,
@@ -526,7 +535,11 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
               ? {
                   ...c,
                   name: input.name.trim(),
-                  fatherName: input.fatherName.trim(),
+                  relationType: resolveRelationType({
+                    relationType: input.relationType,
+                    fatherName: input.fatherName,
+                  }),
+                  fatherName: stripRelationPrefix(input.fatherName),
                   village: normalizeVillage(input.village),
                   phone: sanitizeIndianPhone(input.phone),
                 }

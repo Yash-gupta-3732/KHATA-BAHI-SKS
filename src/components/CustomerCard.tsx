@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Palette, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { Customer } from '@/types/khata';
-import { formatDateDDMMMYYYY, formatINR } from '@/utils/format';
+import { formatCustomerRelation, formatDateDDMMMYYYY, formatINR } from '@/utils/format';
 
 interface CustomerCardProps {
   customer: Customer;
@@ -29,7 +29,7 @@ export function CustomerCard({ customer, onPress, onWhatsAppPress }: CustomerCar
           </View>
           {customer.fatherName ? (
             <Text style={styles.fatherName} numberOfLines={1}>
-              S/O {customer.fatherName}
+              {formatCustomerRelation(customer)}
             </Text>
           ) : null}
 

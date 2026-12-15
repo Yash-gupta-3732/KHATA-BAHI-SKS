@@ -25,6 +25,7 @@ import {
   JamaPayment,
   MetalPurity,
   PaymentMode,
+  RelationType,
   SaleTransaction,
   ShopProfile,
 } from '@/types/khata';
@@ -32,13 +33,16 @@ import {
   formatDateDDMMMYYYY,
   mapPurityToMetalCategory,
   normalizeVillage,
+  resolveRelationType,
   sanitizeIndianPhone,
+  stripRelationPrefix,
   toEpochMs,
 } from '@/utils/format';
 import { computeCustomerTotalsFromLedger, roundMoney } from '@/utils/ledger';
 
 export interface CustomerInput {
   name: string;
+  relationType?: RelationType;
   fatherName: string;
   village: string;
   phone: string;
@@ -155,10 +159,14 @@ function mapCustomerDoc(id: string, data: Record<string, unknown>): Customer {
   const balanceDue = roundMoney(
     data.balanceDue !== undefined ? Number(data.balanceDue) : totalBilled - totalPaid
   );
+  const rawFather = String(data.fatherName ?? '');
+  const rawRel = data.relationType === 'W/O' ? 'W/O' : data.relationType === 'S/O' ? 'S/O' : undefined;
+  const relationType = resolveRelationType({ relationType: rawRel, fatherName: rawFather });
   return {
     id,
     name: String(data.name ?? ''),
-    fatherName: String(data.fatherName ?? ''),
+    relationType,
+    fatherName: stripRelationPrefix(rawFather),
     village: normalizeVillage(String(data.village ?? '')),
     phone: sanitizeIndianPhone(String(data.phone ?? '')),
     totalBilled,
@@ -348,9 +356,15 @@ export function subscribeCustomerPayments(
 export async function createCustomer(uid: string, input: CustomerInput): Promise<string> {
   const newRef = doc(customersCollectionRef(uid));
   const now = Timestamp.now();
+  const cleanFather = stripRelationPrefix(input.fatherName);
+  const relationType = resolveRelationType({
+    relationType: input.relationType,
+    fatherName: input.fatherName,
+  });
   await setDoc(newRef, {
     name: input.name.trim(),
-    fatherName: input.fatherName.trim(),
+    relationType,
+    fatherName: cleanFather,
     village: normalizeVillage(input.village),
     phone: sanitizeIndianPhone(input.phone),
     totalBilled: 0,
@@ -369,9 +383,15 @@ export async function updateCustomerInfo(
   customerId: string,
   input: CustomerInput
 ): Promise<void> {
+  const cleanFather = stripRelationPrefix(input.fatherName);
+  const relationType = resolveRelationType({
+    relationType: input.relationType,
+    fatherName: input.fatherName,
+  });
   await updateDoc(customerDocRef(uid, customerId), {
     name: input.name.trim(),
-    fatherName: input.fatherName.trim(),
+    relationType,
+    fatherName: cleanFather,
     village: normalizeVillage(input.village),
     phone: sanitizeIndianPhone(input.phone),
   });

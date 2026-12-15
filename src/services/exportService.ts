@@ -10,7 +10,7 @@ import {
   ShopProfile,
   VillageSummary,
 } from '@/types/khata';
-import { formatDateDDMMMYYYY, formatINR } from '@/utils/format';
+import { formatCustomerRelation, formatDateDDMMMYYYY, formatINR } from '@/utils/format';
 import {
   buildUnifiedJamaTimeline,
   computeCustomerTotalsFromLedger,
@@ -157,7 +157,7 @@ export async function exportCustomersCsvBackup(customers: Customer[]): Promise<v
   const headers = [
     'Customer ID',
     'Name',
-    'Father Name (S/O)',
+    'Father / Husband (S/O or W/O)',
     'Village (Gaon)',
     'Phone',
     'Total Billed (INR)',
@@ -171,7 +171,7 @@ export async function exportCustomersCsvBackup(customers: Customer[]): Promise<v
   const rows = customers.map((c) => [
     c.id,
     c.name,
-    c.fatherName,
+    formatCustomerRelation(c, ''),
     c.village,
     c.phone,
     c.totalBilled,
@@ -416,7 +416,7 @@ export async function generateAndShareCustomerPdf(
         <div class="customer-box">
           <div class="customer-name">${escapeHtml(customer.name)}</div>
           <div class="customer-sub">
-            S/O ${escapeHtml(customer.fatherName || '-')} • Gaon: <strong>${escapeHtml(customer.village || '-')}</strong>
+            ${escapeHtml(formatCustomerRelation(customer))} • Gaon: <strong>${escapeHtml(customer.village || '-')}</strong>
             ${customer.phone ? ` • Mob: +91 ${escapeHtml(customer.phone)}` : ''}
           </div>
         </div>
@@ -559,7 +559,7 @@ export async function generateAndShareMarketPdf(
       <tr>
         <td>
           <strong>${escapeHtml(c.name)}</strong>
-          <div class="sub">S/O ${escapeHtml(c.fatherName || '-')}</div>
+          <div class="sub">${escapeHtml(formatCustomerRelation(c))}</div>
         </td>
         <td>${escapeHtml(c.village || '-')}</td>
         <td>${c.phone ? `+91 ${escapeHtml(c.phone)}` : '-'}</td>

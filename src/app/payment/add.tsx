@@ -18,7 +18,12 @@ import { Palette, Radii, Shadows, Spacing } from '@/constants/theme';
 import { useShopData } from '@/context/ShopDataContext';
 import { PAYMENT_MODE_OPTIONS, PaymentMode, SaleTransaction } from '@/types/khata';
 import { showAlert } from '@/utils/dialogs';
-import { formatDateDDMMMYYYY, formatINR, parsePositiveNumber } from '@/utils/format';
+import {
+  formatCustomerRelation,
+  formatDateDDMMMYYYY,
+  formatINR,
+  parsePositiveNumber,
+} from '@/utils/format';
 
 export default function AddOrEditPaymentScreen() {
   const router = useRouter();
@@ -177,7 +182,7 @@ export default function AddOrEditPaymentScreen() {
             <View>
               <Text style={styles.bannerName}>{selectedCustomer.name}</Text>
               <Text style={styles.bannerSub}>
-                S/O {selectedCustomer.fatherName || '-'} • {selectedCustomer.village}
+                {formatCustomerRelation(selectedCustomer)} • {selectedCustomer.village}
               </Text>
             </View>
             <View style={{ alignItems: 'flex-end' }}>

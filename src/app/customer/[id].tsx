@@ -16,7 +16,12 @@ import { useShopData } from '@/context/ShopDataContext';
 import { generateAndShareCustomerPdf } from '@/services/exportService';
 import { Customer, JamaPayment, SaleTransaction } from '@/types/khata';
 import { confirmAction, showAlert } from '@/utils/dialogs';
-import { formatDateDDMMMYYYY, formatINR, isValidIndianPhone } from '@/utils/format';
+import {
+  formatCustomerRelation,
+  formatDateDDMMMYYYY,
+  formatINR,
+  isValidIndianPhone,
+} from '@/utils/format';
 import {
   buildUnifiedJamaTimeline,
   computeCustomerTotalsFromLedger,
@@ -229,7 +234,7 @@ export default function CustomerDetailScreen() {
             <View style={{ flex: 1 }}>
               <Text style={styles.customerName}>{customer.name}</Text>
               <Text style={styles.fatherText}>
-                S/O {customer.fatherName || '-'}
+                {formatCustomerRelation(customer)}
               </Text>
               <View style={styles.badgeRow}>
                 <View style={styles.villageBadge}>
