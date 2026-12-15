@@ -1,14 +1,15 @@
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { ActivityIndicator, AppState, AppStateStatus, StyleSheet, View } from 'react-native';
 
 import { ConfirmDialogHost } from '@/components/ConfirmDialogHost';
 import { PinLockScreen } from '@/components/PinLockScreen';
 import { Palette } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { ShopDataProvider } from '@/context/ShopDataContext';
+import { checkAndPromptForOtaUpdate } from '@/services/otaUpdateService';
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -16,11 +17,32 @@ function RootNavigator() {
   const { uid, isLoading, isPinLocked } = useAuth();
   const segments = useSegments();
   const router = useRouter();
+  const lastUpdateCheckRef = useRef(0);
 
   useEffect(() => {
     if (!isLoading) {
       void SplashScreen.hideAsync();
     }
+  }, [isLoading]);
+
+  useEffect(() => {
+    if (isLoading) return;
+    const timer = setTimeout(() => {
+      lastUpdateCheckRef.current = Date.now();
+      void checkAndPromptForOtaUpdate(false);
+    }, 2000);
+
+    const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      if (nextState === 'active' && Date.now() - lastUpdateCheckRef.current > 30 * 60_000) {
+        lastUpdateCheckRef.current = Date.now();
+        void checkAndPromptForOtaUpdate(false);
+      }
+    });
+
+    return () => {
+      clearTimeout(timer);
+      sub.remove();
+    };
   }, [isLoading]);
 
   useEffect(() => {

@@ -19,6 +19,7 @@ import {
   exportFullLedgerCsvBackup,
   generateAndShareMarketPdf,
 } from '@/services/exportService';
+import { checkAndPromptForOtaUpdate, getInstalledUpdateSummary } from '@/services/otaUpdateService';
 import { confirmAction, showAlert } from '@/utils/dialogs';
 import { DEFAULT_WHATSAPP_TEMPLATE } from '@/types/khata';
 
@@ -56,6 +57,7 @@ export default function SettingsScreen() {
 
   const [savingProfile, setSavingProfile] = useState(false);
   const [exportingType, setExportingType] = useState<string | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
 
   const [pinModalVisible, setPinModalVisible] = useState(false);
   const [newPin, setNewPin] = useState('');
@@ -147,6 +149,15 @@ export default function SettingsScreen() {
       destructive: true,
       onConfirm: () => signOut(),
     });
+  };
+
+  const handleCheckUpdates = async () => {
+    setCheckingUpdate(true);
+    try {
+      await checkAndPromptForOtaUpdate(true);
+    } finally {
+      setCheckingUpdate(false);
+    }
   };
 
   return (
@@ -345,6 +356,24 @@ export default function SettingsScreen() {
             ? 'Local preview data (Firebase keys .env mein add karne par cloud sync chalu hoga).'
             : 'Auto-Login Saved (Stay Signed In) • Shop ID aur Password privacy ke liye hidden hain.'}
         </Text>
+        <View style={styles.divider} />
+        <Pressable
+          onPress={() => void handleCheckUpdates()}
+          disabled={checkingUpdate}
+          style={styles.actionRow}>
+          <View style={[styles.iconBox, { backgroundColor: Palette.goldTint }]}>
+            <Ionicons name="cloud-done-outline" size={20} color={Palette.goldDark} />
+          </View>
+          <View style={styles.actionMid}>
+            <Text style={styles.actionTitle}>Check for App Updates</Text>
+            <Text style={styles.actionSub}>{getInstalledUpdateSummary()}</Text>
+          </View>
+          {checkingUpdate ? (
+            <ActivityIndicator color={Palette.maroon} />
+          ) : (
+            <Ionicons name="refresh-outline" size={20} color={Palette.maroon} />
+          )}
+        </Pressable>
         <Pressable onPress={handleSignOut} style={styles.signOutBtn}>
           <Ionicons name="log-out-outline" size={18} color={Palette.baakiRed} />
           <Text style={styles.signOutText}>Sign Out</Text>
