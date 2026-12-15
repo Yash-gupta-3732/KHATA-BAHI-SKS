@@ -160,7 +160,10 @@ function mapCustomerDoc(id: string, data: Record<string, unknown>): Customer {
     data.balanceDue !== undefined ? Number(data.balanceDue) : totalBilled - totalPaid
   );
   const rawFather = String(data.fatherName ?? '');
-  const rawRel = data.relationType === 'W/O' ? 'W/O' : data.relationType === 'S/O' ? 'S/O' : undefined;
+  const rawRel =
+    data.relationType === 'W/O' || data.relationType === 'Putra' || data.relationType === 'S/O'
+      ? data.relationType
+      : undefined;
   const relationType = resolveRelationType({ relationType: rawRel, fatherName: rawFather });
   return {
     id,

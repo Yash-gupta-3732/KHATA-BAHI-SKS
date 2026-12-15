@@ -157,7 +157,7 @@ export async function exportCustomersCsvBackup(customers: Customer[]): Promise<v
   const headers = [
     'Customer ID',
     'Name',
-    'Father / Husband (S/O or W/O)',
+    'Father / Husband / Putra (S/O, W/O, Putra)',
     'Village (Gaon)',
     'Phone',
     'Total Billed (INR)',

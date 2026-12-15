@@ -5,13 +5,15 @@ export function resolveRelationType(customer: {
   fatherName?: string;
 }): RelationType {
   if (customer.relationType === 'W/O') return 'W/O';
+  if (customer.relationType === 'Putra') return 'Putra';
   if (customer.relationType === 'S/O') return 'S/O';
   if (/^\s*w\/o\b/i.test(customer.fatherName || '')) return 'W/O';
+  if (/^\s*putra\b/i.test(customer.fatherName || '')) return 'Putra';
   return 'S/O';
 }
 
 export function stripRelationPrefix(name: string): string {
-  return name.replace(/^\s*(?:s\/o|w\/o)\s*[:.-]?\s*/i, '').trim();
+  return name.replace(/^\s*(?:s\/o|w\/o|putra)\s*[:.-]?\s*/i, '').trim();
 }
 
 export function formatCustomerRelation(
@@ -19,9 +21,8 @@ export function formatCustomerRelation(
   emptyFallback = '-'
 ): string {
   const rel = resolveRelationType(customer);
-  const cleanName = stripRelationPrefix(customer.fatherName || '');
-  if (!cleanName) return `${rel} ${emptyFallback}`;
-  return `${rel} ${cleanName}`;
+  const cleanName = stripRelationPrefix(customer.fatherName || '') || emptyFallback;
+  return rel === 'Putra' ? `Putra: ${cleanName}` : `${rel} ${cleanName}`;
 }
 
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
@@ -171,7 +172,7 @@ export function buildWhatsAppReminderText(
   }
 
   // Upgrade legacy "S/O {fatherName}" or "W/O {fatherName}" templates automatically
-  let message = template.replace(/\b(?:S\/O|W\/O)\s*\{fatherName\}/gi, relationLine);
+  let message = template.replace(/\b(?:S\/O|W\/O|Putra:?)\s*\{fatherName\}/gi, relationLine);
   for (const [token, value] of Object.entries(replacements)) {
     message = message.split(token).join(value);
   }

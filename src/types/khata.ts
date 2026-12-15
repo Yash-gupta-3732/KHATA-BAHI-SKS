@@ -1,10 +1,10 @@
 export type MetalPurity = '22K Gold' | '18K Gold' | '24K Gold' | 'Silver' | 'Other';
 
-export type RelationType = 'S/O' | 'W/O';
+export type RelationType = 'S/O' | 'W/O' | 'Putra';
 
 export type PaymentMode = 'Cash' | 'UPI' | 'Bank Transfer' | 'Old Gold Adjustment';
 
-export const RELATION_TYPE_OPTIONS: RelationType[] = ['S/O', 'W/O'];
+export const RELATION_TYPE_OPTIONS: RelationType[] = ['S/O', 'W/O', 'Putra'];
 
 export const METAL_PURITY_OPTIONS: MetalPurity[] = [
   '22K Gold',

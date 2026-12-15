@@ -33,7 +33,7 @@ service cloud.firestore {
         allow create, update: if isOwner(userId)
           && isBoundedString(request.resource.data.name, 140)
           && request.resource.data.name.size() > 0
-          && (!('relationType' in request.resource.data) || request.resource.data.relationType in ['S/O', 'W/O'])
+          && (!('relationType' in request.resource.data) || request.resource.data.relationType in ['S/O', 'W/O', 'Putra'])
           && (!('fatherName' in request.resource.data) || isBoundedString(request.resource.data.fatherName, 140))
           && (!('village' in request.resource.data) || isBoundedString(request.resource.data.village, 140))
           && (!('phone' in request.resource.data) || isBoundedString(request.resource.data.phone, 20))

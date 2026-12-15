@@ -24,6 +24,30 @@ import {
   stripRelationPrefix,
 } from '@/utils/format';
 
+const RELATION_FIELD_META: Record<
+  RelationType,
+  { pillTitle: string; pillSub: string; inputLabel: string; placeholder: string }
+> = {
+  'S/O': {
+    pillTitle: 'S/O',
+    pillSub: 'Pitaji',
+    inputLabel: 'Pitaji ka Naam (S/O)',
+    placeholder: 'e.g., Shri Ramashankar Verma',
+  },
+  'W/O': {
+    pillTitle: 'W/O',
+    pillSub: 'Pati',
+    inputLabel: 'Pati ka Naam (W/O)',
+    placeholder: 'e.g., Shri Rajeshwar Prasad',
+  },
+  Putra: {
+    pillTitle: 'Putra',
+    pillSub: 'Beta',
+    inputLabel: 'Putra / Bete ka Naam',
+    placeholder: 'e.g., Suresh Verma',
+  },
+};
+
 export default function AddOrEditCustomerScreen() {
   const router = useRouter();
   const { editId } = useLocalSearchParams<{ editId?: string }>();
@@ -129,10 +153,11 @@ export default function AddOrEditCustomerScreen() {
             style={styles.input}
           />
 
-          <Text style={styles.label}>Relation Type (S/O ya W/O — ek chunein)</Text>
+          <Text style={styles.label}>Relation Type (In teeno mein se ek chunein)</Text>
           <View style={styles.relationRow}>
             {RELATION_TYPE_OPTIONS.map((opt) => {
               const active = relationType === opt;
+              const meta = RELATION_FIELD_META[opt];
               return (
                 <Pressable
                   key={opt}
@@ -141,25 +166,24 @@ export default function AddOrEditCustomerScreen() {
                   <View style={[styles.radioDot, active && styles.radioDotActive]}>
                     {active ? <View style={styles.radioInner} /> : null}
                   </View>
-                  <Text style={[styles.relationText, active && styles.relationTextActive]}>
-                    {opt === 'S/O' ? 'S/O (Pitaji / Father)' : 'W/O (Pati / Husband)'}
-                  </Text>
+                  <View style={styles.relationLabelCol}>
+                    <Text style={[styles.relationText, active && styles.relationTextActive]}>
+                      {meta.pillTitle}
+                    </Text>
+                    <Text style={[styles.relationSub, active && styles.relationTextActive]}>
+                      {meta.pillSub}
+                    </Text>
+                  </View>
                 </Pressable>
               );
             })}
           </View>
 
-          <Text style={styles.label}>
-            {relationType === 'W/O' ? 'Pati ka Naam (W/O)' : 'Pitaji ka Naam (S/O)'}
-          </Text>
+          <Text style={styles.label}>{RELATION_FIELD_META[relationType].inputLabel}</Text>
           <TextInput
             value={fatherName}
             onChangeText={(t) => setDraft((d) => ({ ...d, fatherName: t }))}
-            placeholder={
-              relationType === 'W/O'
-                ? 'e.g., Shri Rajeshwar Prasad'
-                : 'e.g., Shri Ramashankar Verma'
-            }
+            placeholder={RELATION_FIELD_META[relationType].placeholder}
             placeholderTextColor={Palette.textMuted}
             autoCapitalize="words"
             style={styles.input}
@@ -274,19 +298,22 @@ const styles = StyleSheet.create({
   },
   relationRow: {
     flexDirection: 'row',
-    gap: Spacing.sm,
+    gap: 8,
   },
   relationPill: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 11,
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
     borderRadius: Radii.md,
     backgroundColor: Palette.ivoryBg,
     borderWidth: 1,
     borderColor: Palette.ivoryBorder,
+  },
+  relationLabelCol: {
+    flex: 1,
   },
   relationPillActive: {
     backgroundColor: Palette.maroonTint,
@@ -311,9 +338,13 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.maroon,
   },
   relationText: {
-    flex: 1,
-    fontSize: 12.5,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '800',
+    color: Palette.textPrimary,
+  },
+  relationSub: {
+    fontSize: 11,
+    fontWeight: '600',
     color: Palette.textSecondary,
   },
   relationTextActive: {
