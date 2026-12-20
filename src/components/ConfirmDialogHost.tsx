@@ -114,7 +114,7 @@ export function ConfirmDialogHost() {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(26, 12, 15, 0.56)',
+    backgroundColor: 'rgba(24, 35, 40, 0.56)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: Spacing.xl,

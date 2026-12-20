@@ -1,23 +1,23 @@
 import { Platform, TextStyle, ViewStyle } from 'react-native';
 
 export const Palette = {
-  // Core brand & canvas colors (Indian Jewellery Theme)
-  ivoryBg: '#FAF8F5',
+  // Core brand & canvas colors (Surya Jewellers Visiting Card Theme)
+  ivoryBg: '#F4F7F8',
   cardBg: '#FFFFFF',
-  ivorySurface: '#F4EFE6',
-  ivoryBorder: '#E7DEC8',
+  ivorySurface: '#EBF0F2',
+  ivoryBorder: '#D4DFE3',
 
-  // Primary: Deep Royal Maroon
-  maroon: '#6B1D2A',
-  maroonDark: '#4D121C',
-  maroonLight: '#8E2D3D',
-  maroonTint: '#F9EFF1',
+  // Primary: Visiting Card Slate-Teal
+  maroon: '#477785',
+  maroonDark: '#305B68',
+  maroonLight: '#5E8E9C',
+  maroonTint: '#EBF2F4',
 
-  // Accent: Burnished Gold
-  gold: '#C59B27',
-  goldDark: '#9D7814',
-  goldLight: '#E3C565',
-  goldTint: '#FDF7E7',
+  // Accent: Visiting Card Gold
+  gold: '#D9A438',
+  goldDark: '#A6771A',
+  goldLight: '#FCDC81',
+  goldTint: '#FEF8E6',
 
   // Semantic ledger colors
   baakiRed: '#C62828',
@@ -26,14 +26,14 @@ export const Palette = {
   jamaGreenTint: '#EAF6EF',
 
   // Text & neutrals
-  textPrimary: '#1E1815',
-  textSecondary: '#665A52',
-  textMuted: '#988C83',
+  textPrimary: '#182328',
+  textSecondary: '#4D6169',
+  textMuted: '#7B8D94',
   white: '#FFFFFF',
-  divider: '#EFE9DC',
+  divider: '#E4ECEF',
   warning: '#C87619',
   warningTint: '#FEF4E6',
-  overlay: 'rgba(30, 24, 21, 0.55)',
+  overlay: 'rgba(24, 35, 40, 0.55)',
 } as const;
 
 export const Colors = {
@@ -95,7 +95,7 @@ export const Radii = {
 export const Shadows: Record<'card' | 'floating', ViewStyle> = {
   card: Platform.select({
     ios: {
-      shadowColor: '#2B1610',
+      shadowColor: '#182A30',
       shadowOffset: { width: 0, height: 2 },
       shadowOpacity: 0.06,
       shadowRadius: 8,
@@ -104,7 +104,7 @@ export const Shadows: Record<'card' | 'floating', ViewStyle> = {
       elevation: 2,
     },
     default: {
-      shadowColor: '#2B1610',
+      shadowColor: '#182A30',
       shadowOffset: { width: 0, height: 2 },
       shadowOpacity: 0.06,
       shadowRadius: 8,
@@ -112,7 +112,7 @@ export const Shadows: Record<'card' | 'floating', ViewStyle> = {
   }) as ViewStyle,
   floating: Platform.select({
     ios: {
-      shadowColor: '#4D121C',
+      shadowColor: '#305B68',
       shadowOffset: { width: 0, height: 6 },
       shadowOpacity: 0.22,
       shadowRadius: 12,
@@ -121,7 +121,7 @@ export const Shadows: Record<'card' | 'floating', ViewStyle> = {
       elevation: 6,
     },
     default: {
-      shadowColor: '#4D121C',
+      shadowColor: '#305B68',
       shadowOffset: { width: 0, height: 6 },
       shadowOpacity: 0.22,
       shadowRadius: 12,

@@ -362,42 +362,42 @@ export async function generateAndShareCustomerPdf(
         <style>
           @page { size: A4; margin: 14mm; }
           * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-          body { font-family: Helvetica, Arial, sans-serif; color: #1E1815; padding: 12px; background: #FFFFFF; margin: 0; }
-          .header { border-bottom: 3px solid #6B1D2A; padding-bottom: 14px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: flex-end; }
-          .brand { color: #6B1D2A; font-size: 22px; font-weight: 800; margin: 0; }
-          .tagline { color: #9D7814; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; margin-top: 4px; }
-          .shop-meta { font-size: 11px; color: #665A52; text-align: right; }
-          .customer-box { background: #FAF8F5; border: 1px solid #E7DEC8; border-radius: 8px; padding: 14px; margin-bottom: 16px; }
-          .customer-name { font-size: 18px; font-weight: 700; color: #1E1815; margin: 0 0 4px 0; }
-          .customer-sub { font-size: 12px; color: #665A52; margin: 0; }
+          body { font-family: Helvetica, Arial, sans-serif; color: #182328; padding: 12px; background: #FFFFFF; margin: 0; }
+          .header { border-bottom: 3px solid #477785; padding-bottom: 14px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: flex-end; }
+          .brand { color: #477785; font-size: 22px; font-weight: 800; margin: 0; }
+          .tagline { color: #A6771A; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; margin-top: 4px; }
+          .shop-meta { font-size: 11px; color: #4D6169; text-align: right; }
+          .customer-box { background: #F4F7F8; border: 1px solid #D4DFE3; border-radius: 8px; padding: 14px; margin-bottom: 16px; }
+          .customer-name { font-size: 18px; font-weight: 700; color: #182328; margin: 0 0 4px 0; }
+          .customer-sub { font-size: 12px; color: #4D6169; margin: 0; }
           .kpi-grid { display: flex; gap: 12px; margin-bottom: 20px; }
-          .kpi { flex: 1; border: 1px solid #E7DEC8; border-radius: 8px; padding: 10px 12px; background: #FFFFFF; }
-          .kpi-label { font-size: 10px; text-transform: uppercase; color: #665A52; font-weight: 700; }
+          .kpi { flex: 1; border: 1px solid #D4DFE3; border-radius: 8px; padding: 10px 12px; background: #FFFFFF; }
+          .kpi-label { font-size: 10px; text-transform: uppercase; color: #4D6169; font-weight: 700; }
           .kpi-val { font-size: 17px; font-weight: 800; margin-top: 4px; }
           .red { color: #C62828; }
           .green { color: #1B7F4C; }
-          .maroon { color: #6B1D2A; }
-          .muted { color: #988C83; }
-          h3 { color: #6B1D2A; font-size: 14px; margin: 18px 0 8px 0; border-left: 4px solid #C59B27; padding-left: 8px; }
+          .maroon { color: #477785; }
+          .muted { color: #7B8D94; }
+          h3 { color: #477785; font-size: 14px; margin: 18px 0 8px 0; border-left: 4px solid #D9A438; padding-left: 8px; }
           table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-          th { background: #6B1D2A; color: #FFFFFF; text-align: left; padding: 8px 6px; font-size: 10.5px; }
-          td { border-bottom: 1px solid #EFE9DC; padding: 8px 6px; vertical-align: top; }
-          tfoot td { background: #FAF8F5; font-weight: 800; border-top: 2px solid #E7DEC8; }
+          th { background: #477785; color: #FFFFFF; text-align: left; padding: 8px 6px; font-size: 10.5px; }
+          td { border-bottom: 1px solid #E4ECEF; padding: 8px 6px; vertical-align: top; }
+          tfoot td { background: #F4F7F8; font-weight: 800; border-top: 2px solid #D4DFE3; }
           .badge { display: inline-block; background: #EAF6EF; color: #1B7F4C; padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; }
           .num { text-align: right; white-space: nowrap; }
-          .sub { font-size: 10px; color: #665A52; margin-top: 2px; }
-          .empty { text-align: center; color: #988C83; padding: 14px; }
-          .final-box { margin-top: 20px; border: 1.5px solid #C59B27; border-radius: 10px; background: #FAF8F5; padding: 14px 16px; page-break-inside: avoid; }
-          .final-title { font-size: 12px; font-weight: 800; color: #6B1D2A; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 8px; }
-          .final-row { display: flex; justify-content: space-between; font-size: 12px; padding: 4px 0; color: #1E1815; }
-          .final-divider { border-top: 1.5px dashed #C59B27; margin: 8px 0; }
+          .sub { font-size: 10px; color: #4D6169; margin-top: 2px; }
+          .empty { text-align: center; color: #7B8D94; padding: 14px; }
+          .final-box { margin-top: 20px; border: 1.5px solid #D9A438; border-radius: 10px; background: #F4F7F8; padding: 14px 16px; page-break-inside: avoid; }
+          .final-title { font-size: 12px; font-weight: 800; color: #477785; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 8px; }
+          .final-row { display: flex; justify-content: space-between; font-size: 12px; padding: 4px 0; color: #182328; }
+          .final-divider { border-top: 1.5px dashed #D9A438; margin: 8px 0; }
           .final-net-row { display: flex; justify-content: space-between; align-items: center; padding-top: 2px; }
-          .final-net-label { font-size: 15px; font-weight: 800; color: #6B1D2A; }
+          .final-net-label { font-size: 15px; font-weight: 800; color: #477785; }
           .final-net-val { font-size: 20px; font-weight: 800; }
           .status-pill { display: inline-block; font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; margin-left: 8px; vertical-align: middle; }
           .status-paid { background: #EAF6EF; color: #1B7F4C; border: 1px solid #B8E0C9; }
           .status-due { background: #FDECEC; color: #C62828; border: 1px solid #F5C2C2; }
-          .footer { margin-top: 22px; border-top: 1px dashed #C59B27; padding-top: 10px; font-size: 11px; color: #665A52; text-align: center; }
+          .footer { margin-top: 22px; border-top: 1px dashed #D9A438; padding-top: 10px; font-size: 11px; color: #4D6169; text-align: center; }
         </style>
       </head>
       <body>
@@ -583,22 +583,22 @@ export async function generateAndShareMarketPdf(
         <style>
           @page { size: A4; margin: 14mm; }
           * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-          body { font-family: Helvetica, Arial, sans-serif; color: #1E1815; padding: 12px; margin: 0; background: #FFFFFF; }
-          .header { border-bottom: 3px solid #6B1D2A; padding-bottom: 12px; margin-bottom: 16px; }
-          .brand { color: #6B1D2A; font-size: 22px; font-weight: 800; margin: 0; }
-          .subhead { color: #665A52; font-size: 12px; margin-top: 4px; }
+          body { font-family: Helvetica, Arial, sans-serif; color: #182328; padding: 12px; margin: 0; background: #FFFFFF; }
+          .header { border-bottom: 3px solid #477785; padding-bottom: 12px; margin-bottom: 16px; }
+          .brand { color: #477785; font-size: 22px; font-weight: 800; margin: 0; }
+          .subhead { color: #4D6169; font-size: 12px; margin-top: 4px; }
           .kpi-grid { display: flex; gap: 12px; margin-bottom: 18px; }
-          .kpi { flex: 1; background: #FAF8F5; border: 1px solid #E7DEC8; border-radius: 8px; padding: 10px 12px; }
-          .kpi-label { font-size: 10px; text-transform: uppercase; color: #665A52; font-weight: 700; }
+          .kpi { flex: 1; background: #F4F7F8; border: 1px solid #D4DFE3; border-radius: 8px; padding: 10px 12px; }
+          .kpi-label { font-size: 10px; text-transform: uppercase; color: #4D6169; font-weight: 700; }
           .kpi-val { font-size: 18px; font-weight: 800; margin-top: 4px; }
           .red { color: #C62828; }
           .green { color: #1B7F4C; }
-          h3 { color: #6B1D2A; font-size: 14px; margin: 18px 0 8px 0; border-left: 4px solid #C59B27; padding-left: 8px; }
+          h3 { color: #477785; font-size: 14px; margin: 18px 0 8px 0; border-left: 4px solid #D9A438; padding-left: 8px; }
           table { width: 100%; border-collapse: collapse; font-size: 11px; }
-          th { background: #6B1D2A; color: #FFFFFF; text-align: left; padding: 7px 8px; }
-          td { border-bottom: 1px solid #EFE9DC; padding: 7px 8px; vertical-align: top; }
+          th { background: #477785; color: #FFFFFF; text-align: left; padding: 7px 8px; }
+          td { border-bottom: 1px solid #E4ECEF; padding: 7px 8px; vertical-align: top; }
           .num { text-align: right; white-space: nowrap; }
-          .sub { font-size: 10px; color: #665A52; }
+          .sub { font-size: 10px; color: #4D6169; }
         </style>
       </head>
       <body>

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Khata Bahi - Surya Jewellers",
     "slug": "khata-bahi-surya-jewellers",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "khatabahisuryajewellers",
@@ -14,9 +14,9 @@
     },
     "android": {
       "package": "com.suryajewellers.khatabahi",
-      "versionCode": 3,
+      "versionCode": 4,
       "adaptiveIcon": {
-        "backgroundColor": "#6B1D2A",
+        "backgroundColor": "#477785",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -32,7 +32,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#6B1D2A",
+          "backgroundColor": "#477785",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
