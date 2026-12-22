@@ -518,9 +518,6 @@ export async function addSaleTransaction(
 
   const billBookNo = input.billBookNo.trim();
   const billNo = input.billNo.trim();
-  if (!billBookNo || !billNo) {
-    throw new Error('Bill Book No. aur Bill No. dono daalna zaroori hai.');
-  }
   const billRefLabel = formatBillRef(billBookNo, billNo);
 
   const txPayload = {
@@ -632,9 +629,6 @@ export async function updateSaleTransaction(
 
   const billBookNo = input.billBookNo.trim();
   const billNo = input.billNo.trim();
-  if (!billBookNo || !billNo) {
-    throw new Error('Bill Book No. aur Bill No. dono daalna zaroori hai.');
-  }
 
   await runTransaction(db, async (tx) => {
     const [cSnap, oldTxSnap] = await Promise.all([tx.get(cRef), tx.get(txRef)]);

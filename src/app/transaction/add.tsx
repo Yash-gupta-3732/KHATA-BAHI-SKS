@@ -99,14 +99,6 @@ export default function AddOrEditSaleScreen() {
       showAlert('Error', 'Customer ID missing.');
       return;
     }
-    if (!billBookNo.trim()) {
-      showAlert('Zaroori', 'Bill Book No. daalna zaroori hai (hard copy register reference).');
-      return;
-    }
-    if (!billNo.trim()) {
-      showAlert('Zaroori', 'Bill No. daalna zaroori hai (hard copy register reference).');
-      return;
-    }
     if (!itemName.trim()) {
       showAlert('Zaroori', 'Kya Saman Liya (Item Name) daalein.');
       return;
@@ -178,7 +170,7 @@ export default function AddOrEditSaleScreen() {
 
           <View style={styles.amountGrid}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Bill Book No. *</Text>
+              <Text style={styles.label}>Bill Book No. (Optional)</Text>
               <TextInput
                 value={billBookNo}
                 onChangeText={setBillBookNo}
@@ -189,7 +181,7 @@ export default function AddOrEditSaleScreen() {
               />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Bill No. *</Text>
+              <Text style={styles.label}>Bill No. (Optional)</Text>
               <TextInput
                 value={billNo}
                 onChangeText={setBillNo}
