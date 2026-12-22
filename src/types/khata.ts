@@ -79,6 +79,13 @@ export interface Customer {
   billRefs?: string[]; // e.g., ["Book 1 / #102"] for fast search by bill register
 }
 
+export interface SaleLineItem {
+  name: string;
+  price: number;
+  weightGrams?: number | null;
+  metalPurity?: MetalPurity | null;
+}
+
 export interface SaleTransaction {
   id: string;
   customerId: string;
@@ -87,6 +94,7 @@ export interface SaleTransaction {
   billBookNo: string;
   billNo: string;
   itemName: string;
+  items?: SaleLineItem[];
   totalAmount: number;
   oldExchangeAmount: number;
   oldExchangeDetails: string;

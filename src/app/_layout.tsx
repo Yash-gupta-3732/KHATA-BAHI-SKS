@@ -91,6 +91,10 @@ function RootNavigator() {
         options={{ title: 'Saman Jodein (Add Sale)', presentation: 'modal' }}
       />
       <Stack.Screen
+        name="transaction/[txId]"
+        options={{ title: 'Bill Detail', headerBackTitle: 'Back' }}
+      />
+      <Stack.Screen
         name="payment/add"
         options={{ title: 'Paisa Jama (Installment)', presentation: 'modal' }}
       />

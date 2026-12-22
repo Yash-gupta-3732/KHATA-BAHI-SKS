@@ -19,9 +19,33 @@ import {
   JEWELLERY_ITEM_SUGGESTIONS,
   METAL_PURITY_OPTIONS,
   MetalPurity,
+  SaleLineItem,
 } from '@/types/khata';
 import { showAlert } from '@/utils/dialogs';
 import { formatINR, parsePositiveNumber } from '@/utils/format';
+import { getSaleLineItems, roundMoney } from '@/utils/ledger';
+
+interface LineItemDraft {
+  key: string;
+  name: string;
+  priceText: string;
+  weightText: string;
+  metalPurity: MetalPurity | null;
+  showDetails: boolean;
+}
+
+let draftSeq = 1;
+function makeEmptyRow(): LineItemDraft {
+  draftSeq += 1;
+  return {
+    key: `row-${draftSeq}`,
+    name: '',
+    priceText: '',
+    weightText: '',
+    metalPurity: null,
+    showDetails: false,
+  };
+}
 
 export default function AddOrEditSaleScreen() {
   const router = useRouter();
@@ -37,14 +61,11 @@ export default function AddOrEditSaleScreen() {
   const [dateMs, setDateMs] = useState(() => Date.now());
   const [billBookNo, setBillBookNo] = useState('');
   const [billNo, setBillNo] = useState('');
-  const [itemName, setItemName] = useState('');
-  const [totalAmountText, setTotalAmountText] = useState('');
+  const [rows, setRows] = useState<LineItemDraft[]>(() => [makeEmptyRow()]);
   const [initialPaidText, setInitialPaidText] = useState('');
 
-  // Collapsible Jewellery Details (Optional)
+  // Collapsible Old Exchange & Notes (Optional)
   const [detailsExpanded, setDetailsExpanded] = useState(false);
-  const [weightText, setWeightText] = useState('');
-  const [metalPurity, setMetalPurity] = useState<MetalPurity | null>(null);
   const [oldExchangeAmountText, setOldExchangeAmountText] = useState('');
   const [oldExchangeDetails, setOldExchangeDetails] = useState('');
   const [notes, setNotes] = useState('');
@@ -63,21 +84,32 @@ export default function AddOrEditSaleScreen() {
           setDateMs(found.date);
           setBillBookNo(found.billBookNo || '');
           setBillNo(found.billNo || '');
-          setItemName(found.itemName);
-          setTotalAmountText(String(found.totalAmount));
+
+          const loadedItems = getSaleLineItems(found);
+          setRows(
+            loadedItems.map((it, idx) => ({
+              key: `edit-${idx}-${found.id}`,
+              name: it.name,
+              priceText: it.price > 0 ? String(it.price) : '',
+              weightText:
+                it.weightGrams !== null && it.weightGrams !== undefined
+                  ? String(it.weightGrams)
+                  : '',
+              metalPurity: it.metalPurity ?? null,
+              showDetails: Boolean(it.weightGrams || it.metalPurity),
+            }))
+          );
+
           setInitialPaidText(found.initialPaid > 0 ? String(found.initialPaid) : '');
-          setWeightText(found.weightGrams !== null ? String(found.weightGrams) : '');
-          setMetalPurity(found.metalPurity);
           setOldExchangeAmountText(
             found.oldExchangeAmount > 0 ? String(found.oldExchangeAmount) : ''
           );
           setOldExchangeDetails(found.oldExchangeDetails);
           setNotes(found.notes);
           if (
-            found.weightGrams !== null ||
-            found.metalPurity !== null ||
             found.oldExchangeAmount > 0 ||
-            found.oldExchangeDetails
+            found.oldExchangeDetails ||
+            found.notes
           ) {
             setDetailsExpanded(true);
           }
@@ -88,34 +120,69 @@ export default function AddOrEditSaleScreen() {
     return unsub;
   }, [customerId, txId, loadedExisting, subscribeLedgerForCustomer]);
 
-  const grossAmount = parsePositiveNumber(totalAmountText);
+  const updateRow = (key: string, patch: Partial<LineItemDraft>) => {
+    setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  };
+
+  const addRow = () => {
+    setRows((prev) => [...prev, makeEmptyRow()]);
+  };
+
+  const removeRow = (key: string) => {
+    setRows((prev) => (prev.length <= 1 ? prev : prev.filter((r) => r.key !== key)));
+  };
+
+  const grossAmount = roundMoney(
+    rows.reduce((sum, r) => sum + parsePositiveNumber(r.priceText), 0)
+  );
   const oldExchangeAmount = parsePositiveNumber(oldExchangeAmountText);
   const netPayable = Math.max(0, grossAmount - oldExchangeAmount);
   const initialPaid = parsePositiveNumber(initialPaidText);
-  const remainingBaaki = netPayable - initialPaid;
+  const remainingBaaki = roundMoney(netPayable - initialPaid);
 
   const handleSave = async () => {
     if (!customerId) {
       showAlert('Error', 'Customer ID missing.');
       return;
     }
-    if (!itemName.trim()) {
-      showAlert('Zaroori', 'Kya Saman Liya (Item Name) daalein.');
-      return;
+
+    const cleanedItems: SaleLineItem[] = [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const r = rows[i];
+      const itemTitle = r.name.trim();
+      const priceVal = roundMoney(parsePositiveNumber(r.priceText));
+      if (!itemTitle) {
+        showAlert('Zaroori', `Saman #${i + 1} ka naam daalein.`);
+        return;
+      }
+      if (priceVal <= 0) {
+        showAlert('Zaroori', `Saman #${i + 1} ("${itemTitle}") ki price ₹0 se zyada daalein.`);
+        return;
+      }
+      const wVal = r.weightText.trim() ? parsePositiveNumber(r.weightText) : null;
+      cleanedItems.push({
+        name: itemTitle,
+        price: priceVal,
+        weightGrams: wVal && wVal > 0 ? wVal : null,
+        metalPurity: r.metalPurity,
+      });
     }
+
     if (grossAmount <= 0) {
-      showAlert('Zaroori', 'Total Amount ₹0 se zyada daalein.');
+      showAlert('Zaroori', 'Kam se kam ek saman aur uski price daalein.');
       return;
     }
     if (oldExchangeAmount > grossAmount) {
       showAlert(
         'Check Exchange',
-        'Old Gold/Silver exchange amount Total Amount se zyada nahi ho sakta.'
+        'Old Gold/Silver exchange amount Total Bill se zyada nahi ho sakta.'
       );
       return;
     }
 
-    const weightVal = weightText.trim() ? parsePositiveNumber(weightText) : null;
+    const weightSum = cleanedItems.reduce((sum, it) => sum + (it.weightGrams ?? 0), 0);
+    const derivedItemName = cleanedItems.map((it) => it.name).join(', ').slice(0, 180);
+    const primaryPurity = cleanedItems.find((it) => it.metalPurity)?.metalPurity ?? null;
 
     setSaving(true);
     try {
@@ -123,13 +190,14 @@ export default function AddOrEditSaleScreen() {
         date: dateMs,
         billBookNo: billBookNo.trim(),
         billNo: billNo.trim(),
-        itemName: itemName.trim(),
+        itemName: derivedItemName,
+        items: cleanedItems,
         totalAmount: grossAmount,
         oldExchangeAmount,
         oldExchangeDetails: oldExchangeDetails.trim(),
         initialPaid,
-        weightGrams: weightVal && weightVal > 0 ? weightVal : null,
-        metalPurity,
+        weightGrams: weightSum > 0 ? roundMoney(weightSum) : null,
+        metalPurity: primaryPurity,
         notes: notes.trim(),
       };
       if (isEditing && txId) {
@@ -161,10 +229,12 @@ export default function AddOrEditSaleScreen() {
             <Ionicons name="person-circle-outline" size={20} color={Palette.maroon} />
             <Text style={styles.customerBannerText}>
               {customer.name} • {customer.village}
+              {customer.paraMohalla ? ` (${customer.paraMohalla})` : ''}
             </Text>
           </View>
         )}
 
+        {/* Bill Header Info */}
         <View style={styles.card}>
           <DateField label="Purchase Date" valueMs={dateMs} onChangeMs={setDateMs} />
 
@@ -192,68 +262,152 @@ export default function AddOrEditSaleScreen() {
               />
             </View>
           </View>
+        </View>
 
-          <Text style={styles.label}>Kya Saman Liya (Item Name) *</Text>
-          <TextInput
-            value={itemName}
-            onChangeText={setItemName}
-            placeholder="e.g., Mangalsutra, Payal, Chain..."
-            placeholderTextColor={Palette.textMuted}
-            style={styles.input}
-          />
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipsScroll}>
-            {JEWELLERY_ITEM_SUGGESTIONS.map((item) => {
-              const active = itemName.trim().toLowerCase() === item.toLowerCase();
-              return (
-                <Pressable
-                  key={item}
-                  onPress={() => setItemName(item)}
-                  style={[styles.chip, active && styles.chipActive]}>
-                  <Text style={[styles.chipText, active && styles.chipTextActive]}>{item}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-
-          <View style={styles.amountGrid}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Total Amount (₹) *</Text>
-              <TextInput
-                value={totalAmountText}
-                onChangeText={setTotalAmountText}
-                keyboardType="decimal-pad"
-                placeholder="0"
-                placeholderTextColor={Palette.textMuted}
-                style={styles.amountInput}
-              />
+        {/* Multi-Item Builder */}
+        <View style={styles.card}>
+          <View style={styles.itemsHeader}>
+            <View style={styles.itemsTitleWrap}>
+              <Ionicons name="sparkles-outline" size={18} color={Palette.maroon} />
+              <Text style={styles.sectionTitle}>Saman List ({rows.length})</Text>
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Kitna Jama Hua (₹)</Text>
-              <TextInput
-                value={initialPaidText}
-                onChangeText={setInitialPaidText}
-                keyboardType="decimal-pad"
-                placeholder="0"
-                placeholderTextColor={Palette.textMuted}
-                style={styles.amountInput}
-              />
-            </View>
+            <Text style={styles.autoTotalBadge}>Auto Total: {formatINR(grossAmount)}</Text>
           </View>
 
-          {/* Live Auto-Calculated Preview */}
+          {rows.map((row, idx) => (
+            <View key={row.key} style={styles.itemRowCard}>
+              <View style={styles.itemRowTop}>
+                <Text style={styles.itemRowNum}>Saman #{idx + 1}</Text>
+                <View style={styles.itemRowActions}>
+                  <Pressable
+                    onPress={() => updateRow(row.key, { showDetails: !row.showDetails })}
+                    style={styles.toggleMetaBtn}>
+                    <Ionicons
+                      name={row.showDetails ? 'chevron-up' : 'options-outline'}
+                      size={13}
+                      color={Palette.maroon}
+                    />
+                    <Text style={styles.toggleMetaText}>
+                      {row.showDetails ? 'Hide Wt/Purity' : 'Wt / Purity'}
+                    </Text>
+                  </Pressable>
+                  {rows.length > 1 && (
+                    <Pressable onPress={() => removeRow(row.key)} hitSlop={8}>
+                      <Ionicons name="trash-outline" size={18} color={Palette.baakiRed} />
+                    </Pressable>
+                  )}
+                </View>
+              </View>
+
+              <View style={styles.itemInputRow}>
+                <View style={{ flex: 1.5 }}>
+                  <Text style={styles.label}>Item Name *</Text>
+                  <TextInput
+                    value={row.name}
+                    onChangeText={(t) => updateRow(row.key, { name: t })}
+                    placeholder="e.g., Mangalsutra"
+                    placeholderTextColor={Palette.textMuted}
+                    style={styles.input}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.label}>Price (₹) *</Text>
+                  <TextInput
+                    value={row.priceText}
+                    onChangeText={(t) => updateRow(row.key, { priceText: t })}
+                    keyboardType="decimal-pad"
+                    placeholder="0"
+                    placeholderTextColor={Palette.textMuted}
+                    style={styles.rowAmountInput}
+                  />
+                </View>
+              </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chipsScroll}>
+                {JEWELLERY_ITEM_SUGGESTIONS.map((item) => {
+                  const active = row.name.trim().toLowerCase() === item.toLowerCase();
+                  return (
+                    <Pressable
+                      key={item}
+                      onPress={() => updateRow(row.key, { name: item })}
+                      style={[styles.chip, active && styles.chipActive]}>
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                        {item}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              {row.showDetails && (
+                <View style={styles.rowMetaBox}>
+                  <Text style={styles.label}>Weight (grams)</Text>
+                  <TextInput
+                    value={row.weightText}
+                    onChangeText={(t) => updateRow(row.key, { weightText: t })}
+                    keyboardType="decimal-pad"
+                    placeholder="e.g., 10.5"
+                    placeholderTextColor={Palette.textMuted}
+                    style={styles.input}
+                  />
+
+                  <Text style={styles.label}>Metal / Purity</Text>
+                  <View style={styles.purityWrap}>
+                    {METAL_PURITY_OPTIONS.map((opt) => {
+                      const active = row.metalPurity === opt;
+                      return (
+                        <Pressable
+                          key={opt}
+                          onPress={() =>
+                            updateRow(row.key, { metalPurity: active ? null : opt })
+                          }
+                          style={[styles.chip, active && styles.chipActive]}>
+                          <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                            {opt}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              )}
+            </View>
+          ))}
+
+          <Pressable
+            onPress={addRow}
+            style={({ pressed }) => [styles.addItemBtn, pressed && { opacity: 0.85 }]}>
+            <Ionicons name="add-circle-outline" size={19} color={Palette.maroon} />
+            <Text style={styles.addItemBtnText}>+ Aur Saman Jodein (Add Item)</Text>
+          </Pressable>
+        </View>
+
+        {/* Payment & Auto Total Summary */}
+        <View style={styles.card}>
+          <Text style={styles.label}>Kitna Jama Hua (Cash / UPI at Purchase ₹)</Text>
+          <TextInput
+            value={initialPaidText}
+            onChangeText={setInitialPaidText}
+            keyboardType="decimal-pad"
+            placeholder="0"
+            placeholderTextColor={Palette.textMuted}
+            style={styles.amountInput}
+          />
+
           <View style={styles.previewBox}>
             <View style={styles.previewRow}>
-              <Text style={styles.previewLabel}>Total Bill (Saman)</Text>
+              <Text style={styles.previewLabel}>
+                Total Bill ({rows.length} {rows.length === 1 ? 'Item' : 'Items'})
+              </Text>
               <Text style={styles.previewNet}>{formatINR(grossAmount)}</Text>
             </View>
             {oldExchangeAmount > 0 && (
               <View style={styles.previewRow}>
                 <Text style={styles.previewLabel}>
-                  Total Jama at Purchase (Cash {formatINR(initialPaid)} + Exch {formatINR(oldExchangeAmount)})
+                  Total Jama (Cash {formatINR(initialPaid)} + Exch {formatINR(oldExchangeAmount)})
                 </Text>
                 <Text style={[styles.previewNet, styles.greenText]}>
                   {formatINR(initialPaid + oldExchangeAmount)}
@@ -273,14 +427,14 @@ export default function AddOrEditSaleScreen() {
           </View>
         </View>
 
-        {/* Collapsible Jewellery Details (Optional) */}
+        {/* Collapsible Old Exchange & Notes (Optional) */}
         <View style={styles.card}>
           <Pressable
             onPress={() => setDetailsExpanded((v) => !v)}
             style={styles.collapseHeader}>
             <View style={styles.collapseLeft}>
-              <Ionicons name="sparkles-outline" size={18} color={Palette.goldDark} />
-              <Text style={styles.collapseTitle}>Jewellery Details (Optional)</Text>
+              <Ionicons name="repeat-outline" size={18} color={Palette.goldDark} />
+              <Text style={styles.collapseTitle}>Old Exchange & Notes (Optional)</Text>
             </View>
             <Ionicons
               name={detailsExpanded ? 'chevron-up' : 'chevron-down'}
@@ -291,36 +445,9 @@ export default function AddOrEditSaleScreen() {
 
           {detailsExpanded && (
             <View style={styles.collapseBody}>
-              <Text style={styles.label}>Weight (grams)</Text>
-              <TextInput
-                value={weightText}
-                onChangeText={setWeightText}
-                keyboardType="decimal-pad"
-                placeholder="e.g., 10.5"
-                placeholderTextColor={Palette.textMuted}
-                style={styles.input}
-              />
-
-              <Text style={styles.label}>Metal / Purity</Text>
-              <View style={styles.purityWrap}>
-                {METAL_PURITY_OPTIONS.map((opt) => {
-                  const active = metalPurity === opt;
-                  return (
-                    <Pressable
-                      key={opt}
-                      onPress={() => setMetalPurity(active ? null : opt)}
-                      style={[styles.chip, active && styles.chipActive]}>
-                      <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                        {opt}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
               <View style={styles.exchangeBox}>
                 <Text style={styles.exchangeHeading}>Purana Sona / Chandi Exchange</Text>
-                <Text style={styles.label}>Old Exchange Deduction Amount (₹)</Text>
+                <Text style={styles.label}>Old Exchange Amount (₹ — Total Jama mein judega)</Text>
                 <TextInput
                   value={oldExchangeAmountText}
                   onChangeText={setOldExchangeAmountText}
@@ -410,6 +537,113 @@ const styles = StyleSheet.create({
     padding: Spacing.lg,
     ...Shadows.card,
   },
+  itemsHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: Spacing.sm,
+    gap: Spacing.sm,
+  },
+  itemsTitleWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: Palette.maroon,
+  },
+  autoTotalBadge: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: Palette.maroon,
+    backgroundColor: Palette.maroonTint,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+  },
+  itemRowCard: {
+    backgroundColor: Palette.ivoryBg,
+    borderWidth: 1,
+    borderColor: Palette.ivoryBorder,
+    borderRadius: Radii.lg,
+    padding: Spacing.md,
+    marginBottom: Spacing.sm,
+  },
+  itemRowTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 2,
+  },
+  itemRowNum: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: Palette.maroon,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  itemRowActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+  toggleMetaBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Palette.white,
+    borderWidth: 1,
+    borderColor: Palette.ivoryBorder,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  toggleMetaText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.maroon,
+  },
+  itemInputRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  rowAmountInput: {
+    backgroundColor: Palette.white,
+    borderWidth: 1,
+    borderColor: Palette.ivoryBorder,
+    borderRadius: Radii.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 11,
+    fontSize: 15,
+    fontWeight: '700',
+    color: Palette.textPrimary,
+  },
+  rowMetaBox: {
+    marginTop: Spacing.xs,
+    paddingTop: Spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: Palette.divider,
+  },
+  addItemBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: Palette.maroon,
+    backgroundColor: Palette.maroonTint,
+    borderRadius: Radii.md,
+    paddingVertical: 12,
+    marginTop: Spacing.xs,
+  },
+  addItemBtnText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: Palette.maroon,
+  },
   label: {
     fontSize: 12,
     fontWeight: '700',
@@ -418,7 +652,7 @@ const styles = StyleSheet.create({
     marginTop: Spacing.sm,
   },
   input: {
-    backgroundColor: Palette.ivoryBg,
+    backgroundColor: Palette.white,
     borderWidth: 1,
     borderColor: Palette.ivoryBorder,
     borderRadius: Radii.md,
@@ -429,7 +663,8 @@ const styles = StyleSheet.create({
   },
   chipsScroll: {
     gap: 7,
-    paddingVertical: Spacing.sm,
+    paddingTop: Spacing.sm,
+    paddingBottom: 2,
   },
   purityWrap: {
     flexDirection: 'row',
@@ -437,10 +672,10 @@ const styles = StyleSheet.create({
     gap: 7,
   },
   chip: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: Radii.pill,
-    backgroundColor: Palette.ivorySurface,
+    backgroundColor: Palette.white,
     borderWidth: 1,
     borderColor: Palette.ivoryBorder,
   },
@@ -449,7 +684,7 @@ const styles = StyleSheet.create({
     borderColor: Palette.maroon,
   },
   chipText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '600',
     color: Palette.textPrimary,
   },
@@ -499,7 +734,7 @@ const styles = StyleSheet.create({
   previewBaakiLabel: {
     fontSize: 13,
     fontWeight: '700',
-    color: Palette.textPrimary,
+    color: Palette.maroon,
   },
   previewBaakiVal: {
     fontSize: 18,
@@ -519,10 +754,10 @@ const styles = StyleSheet.create({
   collapseLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
+    gap: 8,
   },
   collapseTitle: {
-    ...Typography.cardTitle,
+    ...Typography.subtitle,
     color: Palette.maroon,
   },
   collapseBody: {
@@ -537,7 +772,7 @@ const styles = StyleSheet.create({
     borderColor: Palette.goldLight,
     borderRadius: Radii.md,
     padding: Spacing.md,
-    marginTop: Spacing.md,
+    marginBottom: Spacing.sm,
   },
   exchangeHeading: {
     fontSize: 12,
@@ -554,6 +789,7 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.maroon,
     borderRadius: Radii.md,
     paddingVertical: 15,
+    marginTop: Spacing.xs,
     ...Shadows.floating,
   },
   saveBtnText: {

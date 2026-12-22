@@ -20,6 +20,7 @@ import {
   buildUnifiedJamaTimeline,
   computeCustomerTotalsFromLedger,
   computePerBillLiveStatus,
+  getSaleLineItems,
 } from '@/utils/ledger';
 
 function escapeHtml(text: string): string {
@@ -236,6 +237,11 @@ export async function exportFullLedgerCsvBackup(
 
   for (const tx of transactions) {
     const c = customerMap.get(tx.customerId);
+    const items = getSaleLineItems(tx);
+    const itemizedText =
+      items.length > 1
+        ? items.map((it) => `${it.name} (₹${it.price})`).join(' | ')
+        : tx.itemName;
     combined.push({
       dateMs: tx.date,
       row: [
@@ -249,7 +255,7 @@ export async function exportFullLedgerCsvBackup(
         c?.phone || '',
         tx.billBookNo || '',
         tx.billNo || '',
-        tx.itemName,
+        itemizedText,
         tx.weightGrams,
         tx.metalPurity || '',
         tx.totalAmount,
@@ -323,14 +329,30 @@ export async function generateAndShareCustomerPdf(
   const salesRowsHtml = sortedSales.length
     ? sortedSales
         .map((s) => {
+          const lineItems = getSaleLineItems(s);
           const metaParts: string[] = [];
           const billRefText = formatBillRef(s.billBookNo, s.billNo);
           if (billRefText) metaParts.push(escapeHtml(billRefText));
-          if (s.metalPurity) metaParts.push(escapeHtml(s.metalPurity));
-          if (s.weightGrams) metaParts.push(`${s.weightGrams}g`);
+          if (lineItems.length === 1) {
+            if (s.metalPurity) metaParts.push(escapeHtml(s.metalPurity));
+            if (s.weightGrams) metaParts.push(`${s.weightGrams}g`);
+          }
           if (s.oldExchangeDetails) {
             metaParts.push(`Exch: ${escapeHtml(s.oldExchangeDetails)}`);
           }
+          const multiItemsHtml =
+            lineItems.length > 1
+              ? lineItems
+                  .map((it) => {
+                    const tags: string[] = [];
+                    if (it.metalPurity) tags.push(escapeHtml(it.metalPurity));
+                    if (it.weightGrams) tags.push(`${it.weightGrams}g`);
+                    return `<div class="sub">• ${escapeHtml(it.name)}${
+                      tags.length ? ` (${tags.join(', ')})` : ''
+                    } — <strong>${formatINR(it.price)}</strong></div>`;
+                  })
+                  .join('')
+              : '';
           const st = perBillStatus.get(s.id);
           const liveBaaki =
             st?.liveBaaki ?? s.totalAmount - (s.initialPaid + s.oldExchangeAmount);
@@ -340,7 +362,12 @@ export async function generateAndShareCustomerPdf(
             <tr>
               <td>${escapeHtml(formatDateDDMMMYYYY(s.date))}</td>
               <td>
-                <strong>${escapeHtml(s.itemName)}</strong>
+                <strong>${escapeHtml(
+                  lineItems.length > 1
+                    ? `${lineItems.length} Items (${s.itemName})`
+                    : s.itemName
+                )}</strong>
+                ${multiItemsHtml}
                 ${metaParts.length ? `<div class="sub">${metaParts.join(' • ')}</div>` : ''}
                 ${s.notes ? `<div class="sub">${escapeHtml(s.notes)}</div>` : ''}
               </td>

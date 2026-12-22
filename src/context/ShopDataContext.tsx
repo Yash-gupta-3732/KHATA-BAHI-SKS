@@ -48,7 +48,6 @@ import {
   endOfDayMs,
   formatBillRef,
   isValidIndianPhone,
-  mapPurityToMetalCategory,
   normalizeVillage,
   resolveRelationType,
   sanitizeIndianPhone,
@@ -56,7 +55,7 @@ import {
   startOfMonthMs,
   stripRelationPrefix,
 } from '@/utils/format';
-import { computeCustomerTotalsFromLedger } from '@/utils/ledger';
+import { computeCustomerTotalsFromLedger, summarizeSaleMetals } from '@/utils/ledger';
 
 export const DEFAULT_KHATA_FILTER: KhataFilterState = {
   search: '',
@@ -475,11 +474,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
     ): Customer => {
       const { totalBilled, totalPaid, balanceDue } = computeCustomerTotalsFromLedger(txs, pays);
       const metals = Array.from(
-        new Set(
-          txs
-            .map((t) => mapPurityToMetalCategory(t.metalPurity))
-            .filter((m): m is string => Boolean(m))
-        )
+        new Set(txs.flatMap((t) => summarizeSaleMetals(t)))
       );
       const hasOldExchange = txs.some((t) => t.oldExchangeAmount > 0);
       const maxDate = Math.max(
@@ -628,6 +623,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
           billBookNo: input.billBookNo.trim(),
           billNo: input.billNo.trim(),
           itemName: input.itemName.trim(),
+          items: input.items,
           totalAmount: input.totalAmount,
           oldExchangeAmount: input.oldExchangeAmount,
           oldExchangeDetails: input.oldExchangeDetails.trim(),
@@ -671,6 +667,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
                   billBookNo: input.billBookNo.trim(),
                   billNo: input.billNo.trim(),
                   itemName: input.itemName.trim(),
+                  items: input.items,
                   totalAmount: input.totalAmount,
                   oldExchangeAmount: input.oldExchangeAmount,
                   oldExchangeDetails: input.oldExchangeDetails.trim(),

@@ -26,20 +26,24 @@ import {
   MetalPurity,
   PaymentMode,
   RelationType,
+  SaleLineItem,
   SaleTransaction,
   ShopProfile,
 } from '@/types/khata';
 import {
   formatBillRef,
   formatDateDDMMMYYYY,
-  mapPurityToMetalCategory,
   normalizeVillage,
   resolveRelationType,
   sanitizeIndianPhone,
   stripRelationPrefix,
   toEpochMs,
 } from '@/utils/format';
-import { computeCustomerTotalsFromLedger, roundMoney } from '@/utils/ledger';
+import {
+  computeCustomerTotalsFromLedger,
+  roundMoney,
+  summarizeSaleMetals,
+} from '@/utils/ledger';
 
 export interface CustomerInput {
   name: string;
@@ -56,6 +60,7 @@ export interface SaleInput {
   billBookNo: string;
   billNo: string;
   itemName: string;
+  items?: SaleLineItem[];
   totalAmount: number;
   oldExchangeAmount: number;
   oldExchangeDetails: string;
@@ -204,6 +209,20 @@ function mapSaleDoc(
     data.netPayable !== undefined ? Number(data.netPayable) : Math.max(0, totalAmount - oldExchangeAmount)
   );
   const initialPaid = roundMoney(Number(data.initialPaid ?? 0));
+  const rawItems = Array.isArray(data.items) ? data.items : null;
+  const items: SaleLineItem[] | undefined = rawItems
+    ? rawItems
+        .filter((it): it is Record<string, unknown> => Boolean(it && typeof it === 'object'))
+        .map((it) => ({
+          name: String(it.name ?? '').trim() || 'Item',
+          price: roundMoney(Number(it.price ?? 0)),
+          weightGrams:
+            it.weightGrams !== null && it.weightGrams !== undefined
+              ? Number(it.weightGrams)
+              : null,
+          metalPurity: (it.metalPurity as MetalPurity | null) ?? null,
+        }))
+    : undefined;
   return {
     id,
     customerId,
@@ -212,6 +231,7 @@ function mapSaleDoc(
     billBookNo: String(data.billBookNo ?? ''),
     billNo: String(data.billNo ?? ''),
     itemName: String(data.itemName ?? ''),
+    items,
     totalAmount,
     oldExchangeAmount,
     oldExchangeDetails: String(data.oldExchangeDetails ?? ''),
@@ -464,8 +484,9 @@ export async function syncCustomerDerivedMetadata(uid: string, customerId: strin
   let latestSale: SaleTransaction | null = null;
 
   for (const s of sales) {
-    const cat = mapPurityToMetalCategory(s.metalPurity);
-    if (cat) metalSet.add(cat);
+    for (const cat of summarizeSaleMetals(s)) {
+      metalSet.add(cat);
+    }
     const refLabel = formatBillRef(s.billBookNo, s.billNo);
     if (refLabel) billRefSet.add(refLabel);
     if (s.oldExchangeAmount > 0) hasOldExchange = true;
@@ -513,8 +534,34 @@ export async function addSaleTransaction(
   const initialPaid = roundMoney(input.initialPaid);
   const balanceAtPurchase = roundMoney(netPayable - initialPaid);
   const nowMs = Date.now();
-  const metalCat = mapPurityToMetalCategory(input.metalPurity);
-  const itemSummary = `${input.itemName.trim()} (${formatDateDDMMMYYYY(input.date)})`;
+  const normalizedItems: SaleLineItem[] = (
+    input.items && input.items.length > 0
+      ? input.items
+      : [
+          {
+            name: input.itemName.trim(),
+            price: totalAmount,
+            weightGrams: input.weightGrams,
+            metalPurity: input.metalPurity,
+          },
+        ]
+  ).map((it) => ({
+    name: it.name.trim(),
+    price: roundMoney(it.price),
+    weightGrams:
+      it.weightGrams !== null && it.weightGrams !== undefined && it.weightGrams > 0
+        ? it.weightGrams
+        : null,
+    metalPurity: it.metalPurity ?? null,
+  }));
+  const derivedItemName = (
+    input.itemName.trim() || normalizedItems.map((i) => i.name).join(', ')
+  ).slice(0, 180);
+  const saleMetals = summarizeSaleMetals({
+    items: normalizedItems,
+    metalPurity: input.metalPurity,
+  });
+  const itemSummary = `${derivedItemName} (${formatDateDDMMMYYYY(input.date)})`;
 
   const billBookNo = input.billBookNo.trim();
   const billNo = input.billNo.trim();
@@ -525,7 +572,8 @@ export async function addSaleTransaction(
     date: Timestamp.fromMillis(input.date),
     billBookNo,
     billNo,
-    itemName: input.itemName.trim(),
+    itemName: derivedItemName,
+    items: normalizedItems,
     totalAmount,
     oldExchangeAmount,
     oldExchangeDetails: input.oldExchangeDetails.trim(),
@@ -559,9 +607,7 @@ export async function addSaleTransaction(
       const nextPaid = roundMoney(prevPaid + initialPaid + oldExchangeAmount);
       const nextBalance = roundMoney(nextBilled - nextPaid);
 
-      const nextMetals = metalCat && !prevMetals.includes(metalCat)
-        ? [...prevMetals, metalCat]
-        : prevMetals;
+      const nextMetals = Array.from(new Set([...prevMetals, ...saleMetals]));
       const nextBillRefs = billRefLabel && !prevBillRefs.includes(billRefLabel)
         ? [...prevBillRefs, billRefLabel]
         : prevBillRefs;
@@ -595,8 +641,8 @@ export async function addSaleTransaction(
       lastTransactionDate: Timestamp.fromMillis(input.date),
       latestItemSummary: itemSummary,
     };
-    if (metalCat) {
-      updatePayload.metalsPurchased = arrayUnion(metalCat);
+    if (saleMetals.length > 0) {
+      updatePayload.metalsPurchased = arrayUnion(...saleMetals);
     }
     if (billRefLabel) {
       updatePayload.billRefs = arrayUnion(billRefLabel);
@@ -629,6 +675,29 @@ export async function updateSaleTransaction(
 
   const billBookNo = input.billBookNo.trim();
   const billNo = input.billNo.trim();
+  const normalizedItems: SaleLineItem[] = (
+    input.items && input.items.length > 0
+      ? input.items
+      : [
+          {
+            name: input.itemName.trim(),
+            price: totalAmount,
+            weightGrams: input.weightGrams,
+            metalPurity: input.metalPurity,
+          },
+        ]
+  ).map((it) => ({
+    name: it.name.trim(),
+    price: roundMoney(it.price),
+    weightGrams:
+      it.weightGrams !== null && it.weightGrams !== undefined && it.weightGrams > 0
+        ? it.weightGrams
+        : null,
+    metalPurity: it.metalPurity ?? null,
+  }));
+  const derivedItemName = (
+    input.itemName.trim() || normalizedItems.map((i) => i.name).join(', ')
+  ).slice(0, 180);
 
   await runTransaction(db, async (tx) => {
     const [cSnap, oldTxSnap] = await Promise.all([tx.get(cRef), tx.get(txRef)]);
@@ -654,7 +723,8 @@ export async function updateSaleTransaction(
       date: Timestamp.fromMillis(input.date),
       billBookNo,
       billNo,
-      itemName: input.itemName.trim(),
+      itemName: derivedItemName,
+      items: normalizedItems,
       totalAmount,
       oldExchangeAmount,
       oldExchangeDetails: input.oldExchangeDetails.trim(),

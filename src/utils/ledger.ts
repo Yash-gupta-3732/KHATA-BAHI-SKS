@@ -1,7 +1,43 @@
-import { JamaPayment, SaleTransaction } from '@/types/khata';
+import { JamaPayment, SaleLineItem, SaleTransaction } from '@/types/khata';
+import { mapPurityToMetalCategory } from '@/utils/format';
 
 export function roundMoney(n: number): number {
   return Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
+}
+
+export function getSaleLineItems(tx: SaleTransaction): SaleLineItem[] {
+  if (Array.isArray(tx.items) && tx.items.length > 0) {
+    return tx.items.map((item) => ({
+      name: String(item.name || '').trim() || 'Item',
+      price: roundMoney(Number(item.price || 0)),
+      weightGrams:
+        item.weightGrams !== null && item.weightGrams !== undefined && Number(item.weightGrams) > 0
+          ? Number(item.weightGrams)
+          : null,
+      metalPurity: item.metalPurity ?? null,
+    }));
+  }
+  return [
+    {
+      name: tx.itemName || 'Item',
+      price: roundMoney(tx.totalAmount),
+      weightGrams: tx.weightGrams,
+      metalPurity: tx.metalPurity,
+    },
+  ];
+}
+
+export function summarizeSaleMetals(tx: Pick<SaleTransaction, 'items' | 'metalPurity'>): string[] {
+  const set = new Set<string>();
+  if (Array.isArray(tx.items) && tx.items.length > 0) {
+    for (const item of tx.items) {
+      const cat = mapPurityToMetalCategory(item.metalPurity);
+      if (cat) set.add(cat);
+    }
+  }
+  const topCat = mapPurityToMetalCategory(tx.metalPurity);
+  if (topCat) set.add(topCat);
+  return Array.from(set);
 }
 
 export interface CustomerLedgerTotals {

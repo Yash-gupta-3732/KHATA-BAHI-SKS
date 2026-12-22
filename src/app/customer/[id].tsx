@@ -27,6 +27,7 @@ import {
   buildUnifiedJamaTimeline,
   computeCustomerTotalsFromLedger,
   computePerBillLiveStatus,
+  getSaleLineItems,
 } from '@/utils/ledger';
 
 export default function CustomerDetailScreen() {
@@ -376,6 +377,7 @@ export default function CustomerDetailScreen() {
           ) : (
             transactions.map((tx) => {
               const billStatus = perBillStatus.get(tx.id);
+              const billItems = getSaleLineItems(tx);
               const totalJamaOnBill =
                 billStatus?.totalJamaOnBill ?? tx.initialPaid + tx.oldExchangeAmount;
               const liveBaaki =
@@ -383,7 +385,18 @@ export default function CustomerDetailScreen() {
                 tx.totalAmount - (tx.initialPaid + tx.oldExchangeAmount);
 
               return (
-                <View key={tx.id} style={styles.ledgerCard}>
+                <Pressable
+                  key={tx.id}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/transaction/[txId]',
+                      params: { txId: tx.id, customerId: customer.id },
+                    })
+                  }
+                  style={({ pressed }) => [
+                    styles.ledgerCard,
+                    pressed && { opacity: 0.92 },
+                  ]}>
                   <View style={styles.ledgerTop}>
                     <View style={{ flex: 1 }}>
                       <View style={styles.dateRefRow}>
@@ -396,29 +409,60 @@ export default function CustomerDetailScreen() {
                             </Text>
                           </View>
                         ) : null}
+                        {billItems.length > 1 ? (
+                          <View style={styles.itemCountBadge}>
+                            <Text style={styles.itemCountBadgeText}>
+                              {billItems.length} Saman
+                            </Text>
+                          </View>
+                        ) : null}
                       </View>
                       <Text style={styles.itemTitle}>{tx.itemName}</Text>
                     </View>
                     <View style={styles.cardIcons}>
                       <Pressable
-                        onPress={() =>
+                        onPress={(e) => {
+                          e.stopPropagation();
                           router.push({
                             pathname: '/transaction/add',
                             params: { customerId: customer.id, txId: tx.id },
-                          })
-                        }
+                          });
+                        }}
                         hitSlop={8}>
                         <Ionicons name="create-outline" size={18} color={Palette.maroon} />
                       </Pressable>
-                      <Pressable onPress={() => handleDeleteSale(tx)} hitSlop={8}>
+                      <Pressable
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          handleDeleteSale(tx);
+                        }}
+                        hitSlop={8}>
                         <Ionicons name="trash-outline" size={18} color={Palette.baakiRed} />
                       </Pressable>
                     </View>
                   </View>
 
+                  {billItems.length > 1 && (
+                    <View style={styles.multiItemsPreview}>
+                      {billItems.slice(0, 3).map((it, i) => (
+                        <View key={`${i}-${it.name}`} style={styles.multiItemLine}>
+                          <Text style={styles.multiItemName} numberOfLines={1}>
+                            • {it.name}
+                          </Text>
+                          <Text style={styles.multiItemPrice}>{formatINR(it.price)}</Text>
+                        </View>
+                      ))}
+                      {billItems.length > 3 ? (
+                        <Text style={styles.moreItemsHint}>
+                          +{billItems.length - 3} more items — tap for full detail
+                        </Text>
+                      ) : null}
+                    </View>
+                  )}
+
                   {(tx.metalPurity || tx.weightGrams || tx.oldExchangeAmount > 0) && (
                     <View style={styles.badgesWrap}>
-                      {tx.metalPurity && (
+                      {tx.metalPurity && billItems.length === 1 && (
                         <View style={styles.goldTag}>
                           <Text style={styles.goldTagText}>{tx.metalPurity}</Text>
                         </View>
@@ -465,7 +509,12 @@ export default function CustomerDetailScreen() {
                       </Text>
                     </View>
                   </View>
-                </View>
+
+                  <View style={styles.viewDetailRow}>
+                    <Text style={styles.viewDetailText}>Poora Detail Dekhein</Text>
+                    <Ionicons name="chevron-forward" size={14} color={Palette.maroon} />
+                  </View>
+                </Pressable>
               );
             })
           )
@@ -776,6 +825,63 @@ const styles = StyleSheet.create({
   },
   billRefBadgeText: {
     fontSize: 10.5,
+    fontWeight: '700',
+    color: Palette.maroon,
+  },
+  itemCountBadge: {
+    backgroundColor: Palette.goldTint,
+    borderWidth: 1,
+    borderColor: Palette.goldLight,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+  },
+  itemCountBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: Palette.goldDark,
+  },
+  multiItemsPreview: {
+    marginTop: Spacing.xs,
+    backgroundColor: Palette.ivoryBg,
+    borderRadius: Radii.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    gap: 3,
+  },
+  multiItemLine: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  multiItemName: {
+    flex: 1,
+    fontSize: 12,
+    color: Palette.textSecondary,
+  },
+  multiItemPrice: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Palette.textPrimary,
+  },
+  moreItemsHint: {
+    fontSize: 11,
+    color: Palette.maroon,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  viewDetailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 3,
+    marginTop: Spacing.sm,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: Palette.divider,
+  },
+  viewDetailText: {
+    fontSize: 11.5,
     fontWeight: '700',
     color: Palette.maroon,
   },

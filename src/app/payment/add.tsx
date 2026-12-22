@@ -27,9 +27,14 @@ import {
 
 export default function AddOrEditPaymentScreen() {
   const router = useRouter();
-  const { customerId: initialCustomerId, paymentId } = useLocalSearchParams<{
+  const {
+    customerId: initialCustomerId,
+    paymentId,
+    linkedTxId: initialLinkedTxId,
+  } = useLocalSearchParams<{
     customerId?: string;
     paymentId?: string;
+    linkedTxId?: string;
   }>();
   const { customers, addPayment, editPayment, subscribeLedgerForCustomer } = useShopData();
 
@@ -38,7 +43,7 @@ export default function AddOrEditPaymentScreen() {
   const [dateMs, setDateMs] = useState(() => Date.now());
   const [amountText, setAmountText] = useState('');
   const [mode, setMode] = useState<PaymentMode>('Cash');
-  const [linkedTxId, setLinkedTxId] = useState<string | null>(null);
+  const [linkedTxId, setLinkedTxId] = useState<string | null>(initialLinkedTxId || null);
   const [notes, setNotes] = useState('');
   const [sales, setSales] = useState<SaleTransaction[]>([]);
   const [saving, setSaving] = useState(false);
