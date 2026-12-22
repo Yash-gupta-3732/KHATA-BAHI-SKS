@@ -18,6 +18,7 @@ import { useShopData } from '@/context/ShopDataContext';
 import { PAYMENT_MODE_OPTIONS, PaymentMode, SaleTransaction } from '@/types/khata';
 import { showAlert } from '@/utils/dialogs';
 import {
+  formatBillRef,
   formatCustomerRelation,
   formatDateDDMMMYYYY,
   formatINR,
@@ -51,7 +52,9 @@ export default function AddOrEditPaymentScreen() {
     return customers
       .filter((c) => {
         if (!q) return c.balanceDue > 0 || customers.length <= 15;
-        return `${c.name} ${c.fatherName} ${c.village} ${c.phone}`.toLowerCase().includes(q);
+        return `${c.name} ${c.fatherName} ${c.village} ${c.paraMohalla || ''} ${c.landmark || ''} ${c.phone} ${(c.billRefs || []).join(' ')}`
+          .toLowerCase()
+          .includes(q);
       })
       .sort((a, b) => b.balanceDue - a.balanceDue);
   }, [customers, customerQuery]);
@@ -265,13 +268,15 @@ export default function AddOrEditPaymentScreen() {
                 </Pressable>
                 {sales.map((s) => {
                   const active = linkedTxId === s.id;
+                  const ref = formatBillRef(s.billBookNo, s.billNo);
                   return (
                     <Pressable
                       key={s.id}
                       onPress={() => setLinkedTxId(s.id)}
                       style={[styles.modeChip, active && styles.modeChipActive]}>
                       <Text style={[styles.modeChipText, active && styles.modeChipTextActive]}>
-                        {s.itemName} ({formatDateDDMMMYYYY(s.date)})
+                        {s.itemName}
+                        {ref ? ` [${ref}]` : ''} ({formatDateDDMMMYYYY(s.date)})
                       </Text>
                     </Pressable>
                   );

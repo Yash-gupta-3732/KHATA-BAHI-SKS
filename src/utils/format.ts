@@ -25,6 +25,15 @@ export function formatCustomerRelation(
   return rel === 'Putra' ? `Putra: ${cleanName}` : `${rel} ${cleanName}`;
 }
 
+export function formatBillRef(billBookNo?: string | null, billNo?: string | null): string {
+  const book = (billBookNo || '').trim();
+  const bill = (billNo || '').trim();
+  if (book && bill) return `Book ${book} • Bill #${bill}`;
+  if (book) return `Book ${book}`;
+  if (bill) return `Bill #${bill}`;
+  return '';
+}
+
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
 /**

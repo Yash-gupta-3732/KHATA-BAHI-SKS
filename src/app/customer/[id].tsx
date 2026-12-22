@@ -17,6 +17,7 @@ import { generateAndShareCustomerPdf } from '@/services/exportService';
 import { Customer, JamaPayment, SaleTransaction } from '@/types/khata';
 import { confirmAction, showAlert } from '@/utils/dialogs';
 import {
+  formatBillRef,
   formatCustomerRelation,
   formatDateDDMMMYYYY,
   formatINR,
@@ -239,7 +240,10 @@ export default function CustomerDetailScreen() {
               <View style={styles.badgeRow}>
                 <View style={styles.villageBadge}>
                   <Ionicons name="location" size={12} color={Palette.maroon} />
-                  <Text style={styles.villageText}>{customer.village || '-'}</Text>
+                  <Text style={styles.villageText}>
+                    {customer.village || '-'}
+                    {customer.paraMohalla ? ` • ${customer.paraMohalla}` : ''}
+                  </Text>
                 </View>
                 {customer.phone ? (
                   <Text style={styles.phoneLabel}>+91 {customer.phone}</Text>
@@ -247,6 +251,11 @@ export default function CustomerDetailScreen() {
                   <Text style={styles.phoneMissing}>No phone saved</Text>
                 )}
               </View>
+              {customer.landmark ? (
+                <Text style={styles.fatherText}>
+                  Ghar ke paas: {customer.landmark}
+                </Text>
+              ) : null}
             </View>
 
             <View style={styles.contactBtns}>
@@ -377,7 +386,17 @@ export default function CustomerDetailScreen() {
                 <View key={tx.id} style={styles.ledgerCard}>
                   <View style={styles.ledgerTop}>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.ledgerDate}>{formatDateDDMMMYYYY(tx.date)}</Text>
+                      <View style={styles.dateRefRow}>
+                        <Text style={styles.ledgerDate}>{formatDateDDMMMYYYY(tx.date)}</Text>
+                        {formatBillRef(tx.billBookNo, tx.billNo) ? (
+                          <View style={styles.billRefBadge}>
+                            <Ionicons name="book-outline" size={11} color={Palette.maroon} />
+                            <Text style={styles.billRefBadgeText}>
+                              {formatBillRef(tx.billBookNo, tx.billNo)}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
                       <Text style={styles.itemTitle}>{tx.itemName}</Text>
                     </View>
                     <View style={styles.cardIcons}>
@@ -737,6 +756,28 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: Palette.textMuted,
+  },
+  dateRefRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  billRefBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: Palette.maroonTint,
+    borderWidth: 1,
+    borderColor: Palette.ivoryBorder,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+  },
+  billRefBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: Palette.maroon,
   },
   itemTitle: {
     fontSize: 16,

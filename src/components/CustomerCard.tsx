@@ -37,7 +37,10 @@ export function CustomerCard({ customer, onPress, onWhatsAppPress }: CustomerCar
             {customer.village ? (
               <View style={styles.villageBadge}>
                 <Ionicons name="location-outline" size={11} color={Palette.maroon} />
-                <Text style={styles.villageText}>{customer.village}</Text>
+                <Text style={styles.villageText}>
+                  {customer.village}
+                  {customer.paraMohalla ? ` • ${customer.paraMohalla}` : ''}
+                </Text>
               </View>
             ) : null}
             {customer.metalsPurchased.map((metal) => (
@@ -46,6 +49,11 @@ export function CustomerCard({ customer, onPress, onWhatsAppPress }: CustomerCar
               </View>
             ))}
           </View>
+          {customer.landmark ? (
+            <Text style={styles.fatherName} numberOfLines={1}>
+              Paas: {customer.landmark}
+            </Text>
+          ) : null}
         </View>
 
         <View style={styles.amountCol}>

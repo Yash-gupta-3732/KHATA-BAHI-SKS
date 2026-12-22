@@ -36,6 +36,8 @@ service cloud.firestore {
           && (!('relationType' in request.resource.data) || request.resource.data.relationType in ['S/O', 'W/O', 'Putra'])
           && (!('fatherName' in request.resource.data) || isBoundedString(request.resource.data.fatherName, 140))
           && (!('village' in request.resource.data) || isBoundedString(request.resource.data.village, 140))
+          && (!('paraMohalla' in request.resource.data) || isBoundedString(request.resource.data.paraMohalla, 140))
+          && (!('landmark' in request.resource.data) || isBoundedString(request.resource.data.landmark, 240))
           && (!('phone' in request.resource.data) || isBoundedString(request.resource.data.phone, 20))
           && (!('totalBilled' in request.resource.data) || isNonNegNumber(request.resource.data.totalBilled))
           && (!('totalPaid' in request.resource.data) || isNonNegNumber(request.resource.data.totalPaid));
@@ -45,6 +47,8 @@ service cloud.firestore {
           allow create, update: if isOwner(userId)
             && isBoundedString(request.resource.data.itemName, 180)
             && request.resource.data.itemName.size() > 0
+            && (!('billBookNo' in request.resource.data) || isBoundedString(request.resource.data.billBookNo, 60))
+            && (!('billNo' in request.resource.data) || isBoundedString(request.resource.data.billNo, 60))
             && isNonNegNumber(request.resource.data.totalAmount)
             && (!('oldExchangeAmount' in request.resource.data) || isNonNegNumber(request.resource.data.oldExchangeAmount))
             && (!('initialPaid' in request.resource.data) || isNonNegNumber(request.resource.data.initialPaid))

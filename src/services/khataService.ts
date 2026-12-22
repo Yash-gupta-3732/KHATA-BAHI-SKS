@@ -30,6 +30,7 @@ import {
   ShopProfile,
 } from '@/types/khata';
 import {
+  formatBillRef,
   formatDateDDMMMYYYY,
   mapPurityToMetalCategory,
   normalizeVillage,
@@ -45,11 +46,15 @@ export interface CustomerInput {
   relationType?: RelationType;
   fatherName: string;
   village: string;
+  paraMohalla?: string;
+  landmark?: string;
   phone: string;
 }
 
 export interface SaleInput {
   date: number;
+  billBookNo: string;
+  billNo: string;
   itemName: string;
   totalAmount: number;
   oldExchangeAmount: number;
@@ -171,6 +176,8 @@ function mapCustomerDoc(id: string, data: Record<string, unknown>): Customer {
     relationType,
     fatherName: stripRelationPrefix(rawFather),
     village: normalizeVillage(String(data.village ?? '')),
+    paraMohalla: data.paraMohalla ? String(data.paraMohalla).trim() : '',
+    landmark: data.landmark ? String(data.landmark).trim() : '',
     phone: sanitizeIndianPhone(String(data.phone ?? '')),
     totalBilled,
     totalPaid,
@@ -182,6 +189,7 @@ function mapCustomerDoc(id: string, data: Record<string, unknown>): Customer {
     lastTransactionDate: toEpochMs(data.lastTransactionDate, toEpochMs(data.createdAt)),
     createdAt: toEpochMs(data.createdAt),
     latestItemSummary: data.latestItemSummary ? String(data.latestItemSummary) : undefined,
+    billRefs: Array.isArray(data.billRefs) ? data.billRefs.map(String) : [],
   };
 }
 
@@ -201,6 +209,8 @@ function mapSaleDoc(
     customerId,
     type: 'SALE',
     date: toEpochMs(data.date),
+    billBookNo: String(data.billBookNo ?? ''),
+    billNo: String(data.billNo ?? ''),
     itemName: String(data.itemName ?? ''),
     totalAmount,
     oldExchangeAmount,
@@ -369,12 +379,15 @@ export async function createCustomer(uid: string, input: CustomerInput): Promise
     relationType,
     fatherName: cleanFather,
     village: normalizeVillage(input.village),
+    paraMohalla: (input.paraMohalla || '').trim(),
+    landmark: (input.landmark || '').trim(),
     phone: sanitizeIndianPhone(input.phone),
     totalBilled: 0,
     totalPaid: 0,
     balanceDue: 0,
     metalsPurchased: [],
     hasOldExchange: false,
+    billRefs: [],
     lastTransactionDate: now,
     createdAt: now,
   });
@@ -396,6 +409,8 @@ export async function updateCustomerInfo(
     relationType,
     fatherName: cleanFather,
     village: normalizeVillage(input.village),
+    paraMohalla: (input.paraMohalla || '').trim(),
+    landmark: (input.landmark || '').trim(),
     phone: sanitizeIndianPhone(input.phone),
   });
 }
@@ -443,6 +458,7 @@ export async function syncCustomerDerivedMetadata(uid: string, customerId: strin
   );
 
   const metalSet = new Set<string>();
+  const billRefSet = new Set<string>();
   let hasOldExchange = false;
   let maxDate = 0;
   let latestSale: SaleTransaction | null = null;
@@ -450,6 +466,8 @@ export async function syncCustomerDerivedMetadata(uid: string, customerId: strin
   for (const s of sales) {
     const cat = mapPurityToMetalCategory(s.metalPurity);
     if (cat) metalSet.add(cat);
+    const refLabel = formatBillRef(s.billBookNo, s.billNo);
+    if (refLabel) billRefSet.add(refLabel);
     if (s.oldExchangeAmount > 0) hasOldExchange = true;
     if (s.date > maxDate) maxDate = s.date;
     if (!latestSale || s.date > latestSale.date || (s.date === latestSale.date && s.createdAt > latestSale.createdAt)) {
@@ -470,6 +488,7 @@ export async function syncCustomerDerivedMetadata(uid: string, customerId: strin
       totalPaid,
       balanceDue,
       metalsPurchased: Array.from(metalSet),
+      billRefs: Array.from(billRefSet),
       hasOldExchange,
       lastTransactionDate: Timestamp.fromMillis(maxDate || fallbackCreated),
       latestItemSummary: latestSale
@@ -497,9 +516,18 @@ export async function addSaleTransaction(
   const metalCat = mapPurityToMetalCategory(input.metalPurity);
   const itemSummary = `${input.itemName.trim()} (${formatDateDDMMMYYYY(input.date)})`;
 
+  const billBookNo = input.billBookNo.trim();
+  const billNo = input.billNo.trim();
+  if (!billBookNo || !billNo) {
+    throw new Error('Bill Book No. aur Bill No. dono daalna zaroori hai.');
+  }
+  const billRefLabel = formatBillRef(billBookNo, billNo);
+
   const txPayload = {
     type: 'SALE' as const,
     date: Timestamp.fromMillis(input.date),
+    billBookNo,
+    billNo,
     itemName: input.itemName.trim(),
     totalAmount,
     oldExchangeAmount,
@@ -525,6 +553,9 @@ export async function addSaleTransaction(
       const prevMetals: string[] = Array.isArray(cData.metalsPurchased)
         ? cData.metalsPurchased.map(String)
         : [];
+      const prevBillRefs: string[] = Array.isArray(cData.billRefs)
+        ? cData.billRefs.map(String)
+        : [];
       const prevLastDate = toEpochMs(cData.lastTransactionDate, 0);
 
       const nextBilled = roundMoney(prevBilled + totalAmount);
@@ -534,12 +565,16 @@ export async function addSaleTransaction(
       const nextMetals = metalCat && !prevMetals.includes(metalCat)
         ? [...prevMetals, metalCat]
         : prevMetals;
+      const nextBillRefs = billRefLabel && !prevBillRefs.includes(billRefLabel)
+        ? [...prevBillRefs, billRefLabel]
+        : prevBillRefs;
 
       const updateData: Record<string, unknown> = {
         totalBilled: nextBilled,
         totalPaid: nextPaid,
         balanceDue: nextBalance,
         metalsPurchased: nextMetals,
+        billRefs: nextBillRefs,
         hasOldExchange: Boolean(cData.hasOldExchange) || oldExchangeAmount > 0,
         lastTransactionDate: Timestamp.fromMillis(Math.max(prevLastDate, input.date)),
       };
@@ -565,6 +600,9 @@ export async function addSaleTransaction(
     };
     if (metalCat) {
       updatePayload.metalsPurchased = arrayUnion(metalCat);
+    }
+    if (billRefLabel) {
+      updatePayload.billRefs = arrayUnion(billRefLabel);
     }
     if (oldExchangeAmount > 0) {
       updatePayload.hasOldExchange = true;
@@ -592,6 +630,12 @@ export async function updateSaleTransaction(
   const initialPaid = roundMoney(input.initialPaid);
   const balanceAtPurchase = roundMoney(netPayable - initialPaid);
 
+  const billBookNo = input.billBookNo.trim();
+  const billNo = input.billNo.trim();
+  if (!billBookNo || !billNo) {
+    throw new Error('Bill Book No. aur Bill No. dono daalna zaroori hai.');
+  }
+
   await runTransaction(db, async (tx) => {
     const [cSnap, oldTxSnap] = await Promise.all([tx.get(cRef), tx.get(txRef)]);
     if (!cSnap.exists() || !oldTxSnap.exists()) {
@@ -614,6 +658,8 @@ export async function updateSaleTransaction(
 
     tx.update(txRef, {
       date: Timestamp.fromMillis(input.date),
+      billBookNo,
+      billNo,
       itemName: input.itemName.trim(),
       totalAmount,
       oldExchangeAmount,

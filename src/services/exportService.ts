@@ -10,7 +10,12 @@ import {
   ShopProfile,
   VillageSummary,
 } from '@/types/khata';
-import { formatCustomerRelation, formatDateDDMMMYYYY, formatINR } from '@/utils/format';
+import {
+  formatBillRef,
+  formatCustomerRelation,
+  formatDateDDMMMYYYY,
+  formatINR,
+} from '@/utils/format';
 import {
   buildUnifiedJamaTimeline,
   computeCustomerTotalsFromLedger,
@@ -159,6 +164,8 @@ export async function exportCustomersCsvBackup(customers: Customer[]): Promise<v
     'Name',
     'Father / Husband / Putra (S/O, W/O, Putra)',
     'Village (Gaon)',
+    'Para / Mohalla',
+    'Ghar ke Paas (Landmark)',
     'Phone',
     'Total Billed (INR)',
     'Total Paid (INR)',
@@ -173,6 +180,8 @@ export async function exportCustomersCsvBackup(customers: Customer[]): Promise<v
     c.name,
     formatCustomerRelation(c, ''),
     c.village,
+    c.paraMohalla || '',
+    c.landmark || '',
     c.phone,
     c.totalBilled,
     c.totalPaid,
@@ -203,7 +212,11 @@ export async function exportFullLedgerCsvBackup(
     'Customer Name',
     'Father Name',
     'Village',
+    'Para / Mohalla',
+    'Ghar ke Paas (Landmark)',
     'Phone',
+    'Bill Book No.',
+    'Bill No.',
     'Item / Payment Mode',
     'Weight (g)',
     'Purity',
@@ -231,7 +244,11 @@ export async function exportFullLedgerCsvBackup(
         c?.name || '',
         c?.fatherName || '',
         c?.village || '',
+        c?.paraMohalla || '',
+        c?.landmark || '',
         c?.phone || '',
+        tx.billBookNo || '',
+        tx.billNo || '',
         tx.itemName,
         tx.weightGrams,
         tx.metalPurity || '',
@@ -254,7 +271,11 @@ export async function exportFullLedgerCsvBackup(
         c?.name || '',
         c?.fatherName || '',
         c?.village || '',
+        c?.paraMohalla || '',
+        c?.landmark || '',
         c?.phone || '',
+        '',
+        '',
         pay.mode,
         '',
         '',
@@ -303,6 +324,8 @@ export async function generateAndShareCustomerPdf(
     ? sortedSales
         .map((s) => {
           const metaParts: string[] = [];
+          const billRefText = formatBillRef(s.billBookNo, s.billNo);
+          if (billRefText) metaParts.push(escapeHtml(billRefText));
           if (s.metalPurity) metaParts.push(escapeHtml(s.metalPurity));
           if (s.weightGrams) metaParts.push(`${s.weightGrams}g`);
           if (s.oldExchangeDetails) {
@@ -416,9 +439,16 @@ export async function generateAndShareCustomerPdf(
         <div class="customer-box">
           <div class="customer-name">${escapeHtml(customer.name)}</div>
           <div class="customer-sub">
-            ${escapeHtml(formatCustomerRelation(customer))} • Gaon: <strong>${escapeHtml(customer.village || '-')}</strong>
+            ${escapeHtml(formatCustomerRelation(customer))} • Gaon: <strong>${escapeHtml(customer.village || '-')}</strong>${
+              customer.paraMohalla ? ` • Para/Mohalla: <strong>${escapeHtml(customer.paraMohalla)}</strong>` : ''
+            }
             ${customer.phone ? ` • Mob: +91 ${escapeHtml(customer.phone)}` : ''}
           </div>
+          ${
+            customer.landmark
+              ? `<div class="customer-sub" style="margin-top: 3px;">Ghar ke paas: <strong>${escapeHtml(customer.landmark)}</strong></div>`
+              : ''
+          }
         </div>
 
         <div class="kpi-grid">
@@ -561,7 +591,11 @@ export async function generateAndShareMarketPdf(
           <strong>${escapeHtml(c.name)}</strong>
           <div class="sub">${escapeHtml(formatCustomerRelation(c))}</div>
         </td>
-        <td>${escapeHtml(c.village || '-')}</td>
+        <td>
+          ${escapeHtml(c.village || '-')}
+          ${c.paraMohalla ? `<div class="sub">${escapeHtml(c.paraMohalla)}</div>` : ''}
+          ${c.landmark ? `<div class="sub">Paas: ${escapeHtml(c.landmark)}</div>` : ''}
+        </td>
         <td>${c.phone ? `+91 ${escapeHtml(c.phone)}` : '-'}</td>
         <td class="num">${formatINR(c.totalBilled)}</td>
         <td class="num green">${formatINR(c.totalPaid)}</td>

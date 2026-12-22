@@ -46,6 +46,7 @@ import {
   buildWhatsAppReminderText,
   buildWhatsAppUrl,
   endOfDayMs,
+  formatBillRef,
   isValidIndianPhone,
   mapPurityToMetalCategory,
   normalizeVillage,
@@ -84,6 +85,8 @@ function buildInitialDemoData(): {
         relationType: 'S/O',
         fatherName: 'Shri Ramashankar Verma',
         village: 'Ramnagar',
+        paraMohalla: 'Bazaar Para',
+        landmark: 'Shiv Mandir ke paas',
         phone: '9876543210',
         totalBilled: 78500,
         totalPaid: 45000,
@@ -93,6 +96,7 @@ function buildInitialDemoData(): {
         lastTransactionDate: now - 2 * day,
         createdAt: now - 30 * day,
         latestItemSummary: 'Mangalsutra (12 Dec 2026)',
+        billRefs: ['Book 1 • Bill #101'],
       },
       {
         id: 'demo-c2',
@@ -100,6 +104,8 @@ function buildInitialDemoData(): {
         relationType: 'W/O',
         fatherName: 'Rajeshwar Prasad',
         village: 'Bishunpur',
+        paraMohalla: 'Naya Mohalla',
+        landmark: 'Primary School ke saamne',
         phone: '9839011223',
         totalBilled: 24000,
         totalPaid: 9000,
@@ -109,6 +115,7 @@ function buildInitialDemoData(): {
         lastTransactionDate: now - 5 * day,
         createdAt: now - 20 * day,
         latestItemSummary: 'Payal (09 Dec 2026)',
+        billRefs: ['Book 1 • Bill #102'],
       },
       {
         id: 'demo-c3',
@@ -116,6 +123,8 @@ function buildInitialDemoData(): {
         relationType: 'S/O',
         fatherName: 'Shri Sukhdev Yadav',
         village: 'Ramnagar',
+        paraMohalla: 'Station Para',
+        landmark: 'Sharma ji ke ghar ke bagal mein',
         phone: '9415098765',
         totalBilled: 18500,
         totalPaid: 18500,
@@ -125,6 +134,7 @@ function buildInitialDemoData(): {
         lastTransactionDate: now - 10 * day,
         createdAt: now - 45 * day,
         latestItemSummary: 'Ring (04 Dec 2026)',
+        billRefs: ['Book 1 • Bill #103'],
       },
     ],
     transactions: {
@@ -134,6 +144,8 @@ function buildInitialDemoData(): {
           customerId: 'demo-c1',
           type: 'SALE',
           date: now - 15 * day,
+          billBookNo: '1',
+          billNo: '101',
           itemName: 'Mangalsutra',
           totalAmount: 78500,
           oldExchangeAmount: 10000,
@@ -153,6 +165,8 @@ function buildInitialDemoData(): {
           customerId: 'demo-c2',
           type: 'SALE',
           date: now - 10 * day,
+          billBookNo: '1',
+          billNo: '102',
           itemName: 'Payal',
           totalAmount: 24000,
           oldExchangeAmount: 0,
@@ -172,6 +186,8 @@ function buildInitialDemoData(): {
           customerId: 'demo-c3',
           type: 'SALE',
           date: now - 18 * day,
+          billBookNo: '1',
+          billNo: '103',
           itemName: 'Ring',
           totalAmount: 18500,
           oldExchangeAmount: 0,
@@ -226,6 +242,7 @@ interface ShopDataContextValue {
   activeUdhaarCount: number;
   villageSummaries: VillageSummary[];
   availableVillages: string[];
+  availableParaMohallas: string[];
   khataFilter: KhataFilterState;
   setKhataFilter: React.Dispatch<React.SetStateAction<KhataFilterState>>;
   resetKhataFilter: () => void;
@@ -380,6 +397,15 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [customers]);
 
+  const availableParaMohallas = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of customers) {
+      const p = c.paraMohalla?.trim();
+      if (p) set.add(p);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [customers]);
+
   const filteredCustomers = useMemo(() => {
     const q = khataFilter.search.trim().toLowerCase();
     const now = anchorNowMs;
@@ -389,7 +415,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
 
     const result = customers.filter((c) => {
       if (q) {
-        const hay = `${c.name} ${c.fatherName} ${c.village} ${c.phone}`.toLowerCase();
+        const hay = `${c.name} ${c.fatherName} ${c.village} ${c.paraMohalla || ''} ${c.landmark || ''} ${c.phone} ${(c.billRefs || []).join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
 
@@ -461,6 +487,13 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         ...txs.map((t) => t.date),
         ...pays.map((p) => p.date)
       );
+      const billRefs = Array.from(
+        new Set(
+          txs
+            .map((t) => formatBillRef(t.billBookNo, t.billNo))
+            .filter(Boolean)
+        )
+      );
       const latestTx = [...txs].sort((a, b) => b.date - a.date)[0];
       return {
         ...customer,
@@ -468,6 +501,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         totalPaid,
         balanceDue,
         metalsPurchased: metals,
+        billRefs,
         hasOldExchange,
         lastTransactionDate: maxDate,
         latestItemSummary: latestTx ? `${latestTx.itemName}` : undefined,
@@ -503,11 +537,14 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
           }),
           fatherName: stripRelationPrefix(input.fatherName),
           village: normalizeVillage(input.village),
+          paraMohalla: (input.paraMohalla || '').trim(),
+          landmark: (input.landmark || '').trim(),
           phone: sanitizeIndianPhone(input.phone),
           totalBilled: 0,
           totalPaid: 0,
           balanceDue: 0,
           metalsPurchased: [],
+          billRefs: [],
           hasOldExchange: false,
           lastTransactionDate: now,
           createdAt: now,
@@ -541,6 +578,8 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
                   }),
                   fatherName: stripRelationPrefix(input.fatherName),
                   village: normalizeVillage(input.village),
+                  paraMohalla: (input.paraMohalla || '').trim(),
+                  landmark: (input.landmark || '').trim(),
                   phone: sanitizeIndianPhone(input.phone),
                 }
               : c
@@ -586,6 +625,8 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
           customerId,
           type: 'SALE',
           date: input.date,
+          billBookNo: input.billBookNo.trim(),
+          billNo: input.billNo.trim(),
           itemName: input.itemName.trim(),
           totalAmount: input.totalAmount,
           oldExchangeAmount: input.oldExchangeAmount,
@@ -627,6 +668,8 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
               ? {
                   ...t,
                   date: input.date,
+                  billBookNo: input.billBookNo.trim(),
+                  billNo: input.billNo.trim(),
                   itemName: input.itemName.trim(),
                   totalAmount: input.totalAmount,
                   oldExchangeAmount: input.oldExchangeAmount,
@@ -864,6 +907,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         activeUdhaarCount,
         villageSummaries,
         availableVillages,
+        availableParaMohallas,
         khataFilter,
         setKhataFilter,
         resetKhataFilter,

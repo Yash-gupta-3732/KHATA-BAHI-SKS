@@ -65,6 +65,8 @@ export interface Customer {
   relationType?: RelationType;
   fatherName: string;
   village: string;
+  paraMohalla?: string;
+  landmark?: string;
   phone: string;
   totalBilled: number;
   totalPaid: number;
@@ -74,6 +76,7 @@ export interface Customer {
   lastTransactionDate: number; // epoch ms for cross-platform/offline serialization
   createdAt: number; // epoch ms
   latestItemSummary?: string; // e.g., "Mangalsutra (14 Dec 2026)"
+  billRefs?: string[]; // e.g., ["Book 1 / #102"] for fast search by bill register
 }
 
 export interface SaleTransaction {
@@ -81,6 +84,8 @@ export interface SaleTransaction {
   customerId: string;
   type: 'SALE';
   date: number; // epoch ms
+  billBookNo: string;
+  billNo: string;
   itemName: string;
   totalAmount: number;
   oldExchangeAmount: number;

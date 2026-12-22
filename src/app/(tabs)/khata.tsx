@@ -55,7 +55,7 @@ export default function KhataScreen() {
             <TextInput
               value={khataFilter.search}
               onChangeText={(txt) => setKhataFilter((p) => ({ ...p, search: txt }))}
-              placeholder="Search name, S/O, W/O, Putra, gaon, phone..."
+              placeholder="Search name, S/O, gaon, para, bill no..."
               placeholderTextColor={Palette.textMuted}
               style={styles.searchInput}
               returnKeyType="search"

@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -17,6 +17,8 @@ import { useShopData } from '@/context/ShopDataContext';
 import { RELATION_TYPE_OPTIONS, RelationType } from '@/types/khata';
 import { confirmAction, showAlert } from '@/utils/dialogs';
 import {
+  formatCustomerRelation,
+  formatINR,
   isValidIndianPhone,
   normalizeVillage,
   resolveRelationType,
@@ -51,7 +53,14 @@ const RELATION_FIELD_META: Record<
 export default function AddOrEditCustomerScreen() {
   const router = useRouter();
   const { editId } = useLocalSearchParams<{ editId?: string }>();
-  const { customers, availableVillages, addCustomer, editCustomer, removeCustomer } = useShopData();
+  const {
+    customers,
+    availableVillages,
+    availableParaMohallas,
+    addCustomer,
+    editCustomer,
+    removeCustomer,
+  } = useShopData();
 
   const existing = editId ? customers.find((c) => c.id === editId) : undefined;
 
@@ -60,6 +69,8 @@ export default function AddOrEditCustomerScreen() {
     relationType?: RelationType;
     fatherName?: string;
     village?: string;
+    paraMohalla?: string;
+    landmark?: string;
     phone?: string;
   }>({});
   const [saving, setSaving] = useState(false);
@@ -70,7 +81,25 @@ export default function AddOrEditCustomerScreen() {
   const fatherName =
     draft.fatherName ?? (existing ? stripRelationPrefix(existing.fatherName) : '');
   const village = draft.village ?? existing?.village ?? '';
+  const paraMohalla = draft.paraMohalla ?? existing?.paraMohalla ?? '';
+  const landmark = draft.landmark ?? existing?.landmark ?? '';
   const phone = draft.phone ?? existing?.phone ?? '';
+
+  // Detect existing customers with matching name or phone to prevent duplicate khatas
+  const matchingExisting = useMemo(() => {
+    if (existing) return [];
+    const nameQ = name.trim().toLowerCase();
+    const phoneDigits = phone.replace(/\D/g, '');
+    if (nameQ.length < 2 && phoneDigits.length < 4) return [];
+
+    return customers
+      .filter((c) => {
+        const nameMatch = nameQ.length >= 2 && c.name.toLowerCase().includes(nameQ);
+        const phoneMatch = phoneDigits.length >= 4 && c.phone.includes(phoneDigits);
+        return nameMatch || phoneMatch;
+      })
+      .slice(0, 5);
+  }, [existing, customers, name, phone]);
 
   const handleDelete = () => {
     if (!existing) return;
@@ -93,6 +122,32 @@ export default function AddOrEditCustomerScreen() {
     });
   };
 
+  const commitSave = async (cleanPhone: string) => {
+    setSaving(true);
+    try {
+      const payload = {
+        name: name.trim(),
+        relationType,
+        fatherName: stripRelationPrefix(fatherName),
+        village: normalizeVillage(village),
+        paraMohalla: paraMohalla.trim(),
+        landmark: landmark.trim(),
+        phone: cleanPhone,
+      };
+      if (existing) {
+        await editCustomer(existing.id, payload);
+        router.back();
+      } else {
+        const newId = await addCustomer(payload);
+        router.replace({ pathname: '/customer/[id]', params: { id: newId } });
+      }
+    } catch (err) {
+      showAlert('Save Error', err instanceof Error ? err.message : 'Customer save failed');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSave = async () => {
     if (!name.trim()) {
       showAlert('Zaroori', 'Customer ka naam daalein.');
@@ -108,27 +163,26 @@ export default function AddOrEditCustomerScreen() {
       return;
     }
 
-    setSaving(true);
-    try {
-      const payload = {
-        name: name.trim(),
-        relationType,
-        fatherName: stripRelationPrefix(fatherName),
-        village: normalizeVillage(village),
-        phone: cleanPhone,
-      };
-      if (existing) {
-        await editCustomer(existing.id, payload);
-        router.back();
-      } else {
-        const newId = await addCustomer(payload);
-        router.replace({ pathname: '/customer/[id]', params: { id: newId } });
+    if (!existing) {
+      const normName = name.trim().toLowerCase();
+      const duplicate = customers.find(
+        (c) =>
+          c.name.trim().toLowerCase() === normName ||
+          (cleanPhone && c.phone === cleanPhone)
+      );
+      if (duplicate) {
+        confirmAction({
+          title: 'Same Grahak Pehle Se Maujood Hai!',
+          message: `"${duplicate.name}" (${formatCustomerRelation(duplicate)}, ${duplicate.village}) ka khata pehle se bana hai. Kya aap sach mein ek naya alag khata banana chahte hain?`,
+          confirmText: 'Haan, Naya Banayein',
+          cancelText: 'Cancel',
+          onConfirm: () => commitSave(cleanPhone),
+        });
+        return;
       }
-    } catch (err) {
-      showAlert('Save Error', err instanceof Error ? err.message : 'Customer save failed');
-    } finally {
-      setSaving(false);
     }
+
+    await commitSave(cleanPhone);
   };
 
   return (
@@ -152,6 +206,56 @@ export default function AddOrEditCustomerScreen() {
             autoCapitalize="words"
             style={styles.input}
           />
+
+          {matchingExisting.length > 0 && (
+            <View style={styles.matchBox}>
+              <View style={styles.matchHeader}>
+                <Ionicons name="people-circle-outline" size={18} color={Palette.goldDark} />
+                <Text style={styles.matchTitle}>
+                  Pehle se maujood grahak ({matchingExisting.length})
+                </Text>
+              </View>
+              <Text style={styles.matchHint}>
+                Naya khata banane ke bajaye seedha purane portfolio mein saman jodein:
+              </Text>
+              {matchingExisting.map((c) => (
+                <View key={c.id} style={styles.matchRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.matchName} numberOfLines={1}>
+                      {c.name}
+                    </Text>
+                    <Text style={styles.matchMeta} numberOfLines={1}>
+                      {formatCustomerRelation(c)} • {c.village}
+                      {c.paraMohalla ? ` (${c.paraMohalla})` : ''}
+                    </Text>
+                    <Text style={styles.matchMeta} numberOfLines={1}>
+                      {c.phone ? `+91 ${c.phone} • ` : ''}
+                      Baaki: {formatINR(c.balanceDue)}
+                    </Text>
+                  </View>
+                  <View style={styles.matchActions}>
+                    <Pressable
+                      onPress={() =>
+                        router.replace({ pathname: '/customer/[id]', params: { id: c.id } })
+                      }
+                      style={styles.matchOpenBtn}>
+                      <Text style={styles.matchOpenText}>Khata</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() =>
+                        router.replace({
+                          pathname: '/transaction/add',
+                          params: { customerId: c.id },
+                        })
+                      }
+                      style={styles.matchAddBtn}>
+                      <Text style={styles.matchAddText}>+ Saman</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
 
           <Text style={styles.label}>Relation Type (In teeno mein se ek chunein)</Text>
           <View style={styles.relationRow}>
@@ -217,6 +321,45 @@ export default function AddOrEditCustomerScreen() {
               </View>
             </View>
           )}
+
+          <Text style={styles.label}>Para / Mohalla (Optional)</Text>
+          <TextInput
+            value={paraMohalla}
+            onChangeText={(t) => setDraft((d) => ({ ...d, paraMohalla: t }))}
+            placeholder="e.g., Bazaar Para, Naya Mohalla"
+            placeholderTextColor={Palette.textMuted}
+            autoCapitalize="words"
+            style={styles.input}
+          />
+
+          {availableParaMohallas.length > 0 && (
+            <View style={styles.suggestionsBox}>
+              <Text style={styles.suggestionTitle}>Existing Para / Mohalla (Tap to select):</Text>
+              <View style={styles.chipsWrap}>
+                {availableParaMohallas.map((p) => {
+                  const selected = paraMohalla.trim().toLowerCase() === p.toLowerCase();
+                  return (
+                    <Pressable
+                      key={p}
+                      onPress={() => setDraft((d) => ({ ...d, paraMohalla: p }))}
+                      style={[styles.chip, selected && styles.chipActive]}>
+                      <Text style={[styles.chipText, selected && styles.chipTextActive]}>{p}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
+          <Text style={styles.label}>Ghar ke Paas (Kaun rehta hai / Kya hai)</Text>
+          <TextInput
+            value={landmark}
+            onChangeText={(t) => setDraft((d) => ({ ...d, landmark: t }))}
+            placeholder="e.g., Shiv Mandir ke paas / Master ji ke bagal mein"
+            placeholderTextColor={Palette.textMuted}
+            autoCapitalize="sentences"
+            style={styles.input}
+          />
 
           <Text style={styles.label}>Mobile Number (10-digit, WhatsApp ke liye)</Text>
           <View style={styles.phoneRow}>
@@ -359,6 +502,79 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     fontSize: 15,
     color: Palette.textPrimary,
+  },
+  matchBox: {
+    marginTop: Spacing.sm,
+    backgroundColor: Palette.goldTint,
+    borderWidth: 1,
+    borderColor: Palette.goldLight,
+    borderRadius: Radii.md,
+    padding: Spacing.md,
+    gap: 8,
+  },
+  matchHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  matchTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: Palette.goldDark,
+  },
+  matchHint: {
+    fontSize: 11,
+    color: Palette.textSecondary,
+    lineHeight: 15,
+  },
+  matchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Palette.white,
+    borderWidth: 1,
+    borderColor: Palette.ivoryBorder,
+    borderRadius: Radii.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  matchName: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: Palette.textPrimary,
+  },
+  matchMeta: {
+    fontSize: 11,
+    color: Palette.textSecondary,
+    marginTop: 1,
+  },
+  matchActions: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  matchOpenBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: Radii.sm,
+    borderWidth: 1,
+    borderColor: Palette.maroon,
+    backgroundColor: Palette.white,
+  },
+  matchOpenText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.maroon,
+  },
+  matchAddBtn: {
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: Radii.sm,
+    backgroundColor: Palette.maroon,
+  },
+  matchAddText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.white,
   },
   suggestionsBox: {
     marginTop: Spacing.sm,

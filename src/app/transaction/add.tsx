@@ -35,6 +35,8 @@ export default function AddOrEditSaleScreen() {
   const isEditing = Boolean(txId);
 
   const [dateMs, setDateMs] = useState(() => Date.now());
+  const [billBookNo, setBillBookNo] = useState('');
+  const [billNo, setBillNo] = useState('');
   const [itemName, setItemName] = useState('');
   const [totalAmountText, setTotalAmountText] = useState('');
   const [initialPaidText, setInitialPaidText] = useState('');
@@ -59,6 +61,8 @@ export default function AddOrEditSaleScreen() {
         const found = txs.find((t) => t.id === txId);
         if (found && !loadedExisting) {
           setDateMs(found.date);
+          setBillBookNo(found.billBookNo || '');
+          setBillNo(found.billNo || '');
           setItemName(found.itemName);
           setTotalAmountText(String(found.totalAmount));
           setInitialPaidText(found.initialPaid > 0 ? String(found.initialPaid) : '');
@@ -95,6 +99,14 @@ export default function AddOrEditSaleScreen() {
       showAlert('Error', 'Customer ID missing.');
       return;
     }
+    if (!billBookNo.trim()) {
+      showAlert('Zaroori', 'Bill Book No. daalna zaroori hai (hard copy register reference).');
+      return;
+    }
+    if (!billNo.trim()) {
+      showAlert('Zaroori', 'Bill No. daalna zaroori hai (hard copy register reference).');
+      return;
+    }
     if (!itemName.trim()) {
       showAlert('Zaroori', 'Kya Saman Liya (Item Name) daalein.');
       return;
@@ -117,6 +129,8 @@ export default function AddOrEditSaleScreen() {
     try {
       const payload = {
         date: dateMs,
+        billBookNo: billBookNo.trim(),
+        billNo: billNo.trim(),
         itemName: itemName.trim(),
         totalAmount: grossAmount,
         oldExchangeAmount,
@@ -161,6 +175,31 @@ export default function AddOrEditSaleScreen() {
 
         <View style={styles.card}>
           <DateField label="Purchase Date" valueMs={dateMs} onChangeMs={setDateMs} />
+
+          <View style={styles.amountGrid}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>Bill Book No. *</Text>
+              <TextInput
+                value={billBookNo}
+                onChangeText={setBillBookNo}
+                placeholder="e.g., 1 / BB-01"
+                placeholderTextColor={Palette.textMuted}
+                autoCapitalize="characters"
+                style={styles.input}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>Bill No. *</Text>
+              <TextInput
+                value={billNo}
+                onChangeText={setBillNo}
+                placeholder="e.g., 104"
+                placeholderTextColor={Palette.textMuted}
+                autoCapitalize="characters"
+                style={styles.input}
+              />
+            </View>
+          </View>
 
           <Text style={styles.label}>Kya Saman Liya (Item Name) *</Text>
           <TextInput
