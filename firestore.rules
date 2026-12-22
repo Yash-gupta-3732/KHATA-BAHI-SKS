@@ -14,6 +14,10 @@ service cloud.firestore {
       return val is string && val.size() <= maxLen;
     }
 
+    function isOptionalDate(val) {
+      return val == null || val is timestamp || val is int || val is float;
+    }
+
     // Strictly isolate every shop account to its authenticated Firebase user ID
     // and enforce server-side schema + bounds validation against malformed payloads.
     match /users/{userId} {
@@ -40,7 +44,10 @@ service cloud.firestore {
           && (!('landmark' in request.resource.data) || isBoundedString(request.resource.data.landmark, 240))
           && (!('phone' in request.resource.data) || isBoundedString(request.resource.data.phone, 20))
           && (!('totalBilled' in request.resource.data) || isNonNegNumber(request.resource.data.totalBilled))
-          && (!('totalPaid' in request.resource.data) || isNonNegNumber(request.resource.data.totalPaid));
+          && (!('totalPaid' in request.resource.data) || isNonNegNumber(request.resource.data.totalPaid))
+          && (!('nextCommitmentDate' in request.resource.data) || isOptionalDate(request.resource.data.nextCommitmentDate))
+          && (!('commitmentNote' in request.resource.data) || isBoundedString(request.resource.data.commitmentNote, 300))
+          && (!('pendingHardCopyCount' in request.resource.data) || isNonNegNumber(request.resource.data.pendingHardCopyCount));
 
         match /transactions/{txId} {
           allow read, delete: if isOwner(userId);
@@ -55,7 +62,10 @@ service cloud.firestore {
             && isNonNegNumber(request.resource.data.totalAmount)
             && (!('oldExchangeAmount' in request.resource.data) || isNonNegNumber(request.resource.data.oldExchangeAmount))
             && (!('initialPaid' in request.resource.data) || isNonNegNumber(request.resource.data.initialPaid))
-            && (!('notes' in request.resource.data) || isBoundedString(request.resource.data.notes, 600));
+            && (!('notes' in request.resource.data) || isBoundedString(request.resource.data.notes, 600))
+            && (!('commitmentDate' in request.resource.data) || isOptionalDate(request.resource.data.commitmentDate))
+            && (!('commitmentNote' in request.resource.data) || isBoundedString(request.resource.data.commitmentNote, 300))
+            && (!('hardCopyAdded' in request.resource.data) || request.resource.data.hardCopyAdded is bool);
         }
 
         match /payments/{paymentId} {
@@ -64,7 +74,8 @@ service cloud.firestore {
             && isNonNegNumber(request.resource.data.amount)
             && request.resource.data.amount > 0
             && (!('mode' in request.resource.data) || request.resource.data.mode in ['Cash', 'UPI', 'Bank Transfer', 'Old Gold Adjustment'])
-            && (!('notes' in request.resource.data) || isBoundedString(request.resource.data.notes, 600));
+            && (!('notes' in request.resource.data) || isBoundedString(request.resource.data.notes, 600))
+            && (!('hardCopyAdded' in request.resource.data) || request.resource.data.hardCopyAdded is bool);
         }
       }
     }

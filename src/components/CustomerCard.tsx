@@ -4,7 +4,12 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Palette, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { Customer } from '@/types/khata';
-import { formatCustomerRelation, formatDateDDMMMYYYY, formatINR } from '@/utils/format';
+import {
+  formatCustomerRelation,
+  formatDateDDMMMYYYY,
+  formatINR,
+  getCommitmentStatus,
+} from '@/utils/format';
 
 interface CustomerCardProps {
   customer: Customer;
@@ -15,6 +20,8 @@ interface CustomerCardProps {
 export function CustomerCard({ customer, onPress, onWhatsAppPress }: CustomerCardProps) {
   const isBaaki = customer.balanceDue > 0;
   const hasPhone = Boolean(customer.phone && customer.phone.length === 10);
+  const commitment = getCommitmentStatus(customer.nextCommitmentDate, customer.balanceDue);
+  const pendingHardCopy = customer.pendingHardCopyCount ?? 0;
 
   return (
     <Pressable
@@ -48,6 +55,41 @@ export function CustomerCard({ customer, onPress, onWhatsAppPress }: CustomerCar
                 <Text style={styles.metalText}>{metal}</Text>
               </View>
             ))}
+            {commitment && (
+              <View
+                style={[
+                  styles.commitmentBadge,
+                  commitment.kind === 'OVERDUE'
+                    ? styles.commitmentOverdue
+                    : styles.commitmentSoon,
+                ]}>
+                <Ionicons
+                  name={commitment.kind === 'OVERDUE' ? 'alert-circle' : 'time'}
+                  size={11}
+                  color={commitment.kind === 'OVERDUE' ? Palette.baakiRed : Palette.warning}
+                />
+                <Text
+                  style={[
+                    styles.commitmentText,
+                    {
+                      color:
+                        commitment.kind === 'OVERDUE'
+                          ? Palette.baakiRed
+                          : Palette.warning,
+                    },
+                  ]}>
+                  {commitment.label}
+                </Text>
+              </View>
+            )}
+            {pendingHardCopy > 0 && (
+              <View style={styles.hardCopyBadge}>
+                <Ionicons name="book-outline" size={11} color={Palette.warning} />
+                <Text style={styles.hardCopyText}>
+                  Copy: {pendingHardCopy}
+                </Text>
+              </View>
+            )}
           </View>
           {customer.landmark ? (
             <Text style={styles.fatherName} numberOfLines={1}>
@@ -247,5 +289,42 @@ const styles = StyleSheet.create({
   },
   whatsappTextMuted: {
     color: Palette.textSecondary,
+  },
+  commitmentBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  commitmentOverdue: {
+    backgroundColor: Palette.baakiRedTint,
+    borderColor: '#F5C2C2',
+  },
+  commitmentSoon: {
+    backgroundColor: Palette.warningTint,
+    borderColor: '#F3D29D',
+  },
+  commitmentText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  hardCopyBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: Palette.warningTint,
+    borderWidth: 1,
+    borderColor: '#F3D29D',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  hardCopyText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: Palette.warning,
   },
 });

@@ -1,8 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,7 +15,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Palette, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { DEFAULT_KHATA_FILTER, useShopData } from '@/context/ShopDataContext';
-import { formatINR } from '@/utils/format';
+import { PendingHardCopyEntry } from '@/types/khata';
+import { showAlert } from '@/utils/dialogs';
+import { formatDateDDMMMYYYY, formatINR } from '@/utils/format';
 
 export default function DashboardScreen() {
   const router = useRouter();
@@ -27,9 +30,52 @@ export default function DashboardScreen() {
     totalMarketBaaki,
     totalJamaCollected,
     activeUdhaarCount,
+    commitmentReminders,
+    totalPendingHardCopyCount,
+    hasUnsyncedHardCopyDocs,
     villageSummaries,
     setKhataFilter,
+    getPendingHardCopyList,
+    toggleSaleHardCopy,
+    togglePaymentHardCopy,
+    sendWhatsAppReminder,
   } = useShopData();
+
+  const [hardCopyModalVisible, setHardCopyModalVisible] = useState(false);
+  const [loadingHardCopy, setLoadingHardCopy] = useState(false);
+  const [pendingEntries, setPendingEntries] = useState<PendingHardCopyEntry[]>([]);
+  const [markingId, setMarkingId] = useState<string | null>(null);
+
+  const handleOpenHardCopyModal = async () => {
+    setHardCopyModalVisible(true);
+    setLoadingHardCopy(true);
+    try {
+      const list = await getPendingHardCopyList();
+      setPendingEntries(list);
+    } catch (err) {
+      showAlert('Load Error', err instanceof Error ? err.message : 'Failed to load list');
+    } finally {
+      setLoadingHardCopy(false);
+    }
+  };
+
+  const handleMarkHardCopyDone = async (entry: PendingHardCopyEntry) => {
+    setMarkingId(`${entry.kind}-${entry.id}`);
+    try {
+      if (entry.kind === 'BILL') {
+        await toggleSaleHardCopy(entry.customerId, entry.id, true);
+      } else {
+        await togglePaymentHardCopy(entry.customerId, entry.id, true);
+      }
+      setPendingEntries((prev) =>
+        prev.filter((item) => !(item.kind === entry.kind && item.id === entry.id))
+      );
+    } catch (err) {
+      showAlert('Update Error', err instanceof Error ? err.message : 'Failed');
+    } finally {
+      setMarkingId(null);
+    }
+  };
 
   const handleVillagePress = (village: string) => {
     setKhataFilter({
@@ -124,6 +170,151 @@ export default function DashboardScreen() {
           </View>
         </View>
 
+        {/* Hard Copy Register Pending Card */}
+        <Pressable
+          onPress={() => void handleOpenHardCopyModal()}
+          style={({ pressed }) => [
+            styles.hardCopyCard,
+            totalPendingHardCopyCount > 0
+              ? styles.hardCopyCardPending
+              : styles.hardCopyCardClear,
+            pressed && { opacity: 0.92 },
+          ]}>
+          <View style={styles.hardCopyIconWrap}>
+            <Ionicons
+              name={totalPendingHardCopyCount > 0 ? 'book-outline' : 'checkmark-done-circle'}
+              size={22}
+              color={totalPendingHardCopyCount > 0 ? Palette.warning : Palette.jamaGreen}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.hardCopyTitle}>
+              {totalPendingHardCopyCount > 0
+                ? `Hard Copy Pending (${totalPendingHardCopyCount} Entries)`
+                : hasUnsyncedHardCopyDocs
+                ? 'Hard Copy Register Check'
+                : 'Hard Copy Register Up-to-Date ✓'}
+            </Text>
+            <Text style={styles.hardCopySub}>
+              {totalPendingHardCopyCount > 0
+                ? 'Tap karke Saman / Jama entries ko 1-tap mein Done karein'
+                : hasUnsyncedHardCopyDocs
+                ? 'Purani entries scan karne ke liye tap karein'
+                : 'Sabhi bills aur jama register mein likhe ja chuke hain'}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={Palette.textSecondary} />
+        </Pressable>
+
+        {/* Commitment Reminders (Vaade) */}
+        <View style={styles.sectionHeader}>
+          <View>
+            <Text style={styles.sectionTitle}>
+              Commitment Reminders ({commitmentReminders.length})
+            </Text>
+            <Text style={styles.sectionSub}>
+              Overdue, aaj aur agle 7 din mein paisa dene wale grahak
+            </Text>
+          </View>
+          {commitmentReminders.length > 0 && (
+            <Pressable
+              onPress={() => {
+                setKhataFilter({ ...DEFAULT_KHATA_FILTER, status: 'COMMITMENT_DUE' });
+                router.push('/(tabs)/khata');
+              }}>
+              <Text style={styles.viewAllLink}>View All</Text>
+            </Pressable>
+          )}
+        </View>
+
+        {commitmentReminders.length === 0 ? (
+          <View style={styles.commitEmptyCard}>
+            <Ionicons name="calendar-outline" size={20} color={Palette.jamaGreen} />
+            <Text style={styles.commitEmptyText}>
+              Agle 7 din mein koi pending vaada nahi hai.
+            </Text>
+          </View>
+        ) : (
+          commitmentReminders.map(({ customer, status }) => {
+            const isOverdue = status.kind === 'OVERDUE';
+            return (
+              <Pressable
+                key={customer.id}
+                onPress={() =>
+                  router.push({ pathname: '/customer/[id]', params: { id: customer.id } })
+                }
+                style={({ pressed }) => [
+                  styles.commitCard,
+                  isOverdue ? styles.commitCardOverdue : styles.commitCardSoon,
+                  pressed && { opacity: 0.92 },
+                ]}>
+                <View style={styles.commitTop}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.commitName} numberOfLines={1}>
+                      {customer.name}
+                    </Text>
+                    <Text style={styles.commitMeta}>
+                      {customer.village || '-'}
+                      {customer.nextCommitmentDate
+                        ? ` • Vaada: ${formatDateDDMMMYYYY(customer.nextCommitmentDate)}`
+                        : ''}
+                    </Text>
+                    {customer.commitmentNote ? (
+                      <Text style={styles.commitNote} numberOfLines={1}>
+                        “{customer.commitmentNote}”
+                      </Text>
+                    ) : null}
+                  </View>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <View
+                      style={[
+                        styles.commitStatusPill,
+                        {
+                          backgroundColor: isOverdue
+                            ? Palette.baakiRed
+                            : Palette.warning,
+                        },
+                      ]}>
+                      <Text style={styles.commitStatusText}>{status.label}</Text>
+                    </View>
+                    <Text style={styles.commitAmount}>
+                      {formatINR(customer.balanceDue)}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.commitActions}>
+                  <Pressable
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      void sendWhatsAppReminder(customer);
+                    }}
+                    style={styles.commitMiniBtn}>
+                    <Ionicons name="logo-whatsapp" size={14} color="#128C7E" />
+                    <Text style={[styles.commitMiniText, { color: '#128C7E' }]}>
+                      WhatsApp
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      router.push({
+                        pathname: '/payment/add',
+                        params: { customerId: customer.id },
+                      });
+                    }}
+                    style={styles.commitMiniBtn}>
+                    <Ionicons name="cash-outline" size={14} color={Palette.jamaGreen} />
+                    <Text style={[styles.commitMiniText, { color: Palette.jamaGreen }]}>
+                      + Paisa Jama
+                    </Text>
+                  </Pressable>
+                </View>
+              </Pressable>
+            );
+          })
+        )}
+
         {/* Gaon-Wise Udhaar Breakdown */}
         <View style={styles.sectionHeader}>
           <View>
@@ -217,6 +408,132 @@ export default function DashboardScreen() {
           <Text style={styles.fabText}>+ New Customer</Text>
         </Pressable>
       </View>
+
+      {/* Hard Copy Pending Modal */}
+      <Modal
+        visible={hardCopyModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setHardCopyModalVisible(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={styles.modalTitle}>Hard Copy Pending List</Text>
+                <Text style={styles.modalSub}>
+                  {pendingEntries.length} entries register mein add karni baaki hain
+                </Text>
+              </View>
+              <Pressable onPress={() => setHardCopyModalVisible(false)} hitSlop={10}>
+                <Ionicons name="close" size={24} color={Palette.textPrimary} />
+              </Pressable>
+            </View>
+
+            {loadingHardCopy ? (
+              <View style={styles.modalCenter}>
+                <ActivityIndicator size="large" color={Palette.maroon} />
+                <Text style={styles.emptySub}>Entries check ho rahi hain...</Text>
+              </View>
+            ) : pendingEntries.length === 0 ? (
+              <View style={styles.modalCenter}>
+                <Ionicons name="checkmark-done-circle" size={44} color={Palette.jamaGreen} />
+                <Text style={styles.emptyTitle}>Sab Clear Hai!</Text>
+                <Text style={styles.emptySub}>
+                  Sabhi Saman Bills aur Jama entries hard copy register mein added hain.
+                </Text>
+              </View>
+            ) : (
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={styles.modalList}>
+                {pendingEntries.map((entry) => {
+                  const key = `${entry.kind}-${entry.id}`;
+                  const isBusy = markingId === key;
+                  return (
+                    <View key={key} style={styles.pendingItemCard}>
+                      <View style={{ flex: 1 }}>
+                        <View style={styles.pendingTopRow}>
+                          <View
+                            style={[
+                              styles.kindPill,
+                              entry.kind === 'BILL'
+                                ? styles.kindPillBill
+                                : styles.kindPillJama,
+                            ]}>
+                            <Text
+                              style={[
+                                styles.kindPillText,
+                                {
+                                  color:
+                                    entry.kind === 'BILL'
+                                      ? Palette.maroon
+                                      : Palette.jamaGreen,
+                                },
+                              ]}>
+                              {entry.kind === 'BILL' ? 'SAMAN BILL' : 'JAMA'}
+                            </Text>
+                          </View>
+                          <Text style={styles.pendingDate}>
+                            {formatDateDDMMMYYYY(entry.date)}
+                          </Text>
+                        </View>
+
+                        <Pressable
+                          onPress={() => {
+                            setHardCopyModalVisible(false);
+                            if (entry.kind === 'BILL') {
+                              router.push({
+                                pathname: '/transaction/[txId]',
+                                params: {
+                                  txId: entry.id,
+                                  customerId: entry.customerId,
+                                },
+                              });
+                            } else {
+                              router.push({
+                                pathname: '/customer/[id]',
+                                params: { id: entry.customerId },
+                              });
+                            }
+                          }}>
+                          <Text style={styles.pendingCustomer} numberOfLines={1}>
+                            {entry.customerName}{' '}
+                            <Text style={styles.pendingVillage}>
+                              ({entry.village || '-'})
+                            </Text>
+                          </Text>
+                          <Text style={styles.pendingTitle} numberOfLines={1}>
+                            {entry.title} • {formatINR(entry.amount)}
+                          </Text>
+                          {entry.subtitle ? (
+                            <Text style={styles.pendingSub} numberOfLines={1}>
+                              {entry.subtitle}
+                            </Text>
+                          ) : null}
+                        </Pressable>
+                      </View>
+
+                      <Pressable
+                        onPress={() => void handleMarkHardCopyDone(entry)}
+                        disabled={isBusy}
+                        style={styles.doneBtn}>
+                        {isBusy ? (
+                          <ActivityIndicator size="small" color={Palette.white} />
+                        ) : (
+                          <>
+                            <Ionicons name="checkmark" size={16} color={Palette.white} />
+                            <Text style={styles.doneBtnText}>Done</Text>
+                          </>
+                        )}
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -513,6 +830,245 @@ const styles = StyleSheet.create({
   fabText: {
     fontSize: 14,
     fontWeight: '700',
+    color: Palette.white,
+  },
+  hardCopyCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    padding: Spacing.md,
+    marginTop: Spacing.md,
+    ...Shadows.card,
+  },
+  hardCopyCardPending: {
+    backgroundColor: Palette.warningTint,
+    borderColor: '#F3D29D',
+  },
+  hardCopyCardClear: {
+    backgroundColor: Palette.jamaGreenTint,
+    borderColor: '#B8E0C9',
+  },
+  hardCopyIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Palette.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hardCopyTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: Palette.textPrimary,
+  },
+  hardCopySub: {
+    fontSize: 11.5,
+    color: Palette.textSecondary,
+    marginTop: 2,
+  },
+  commitEmptyCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Palette.jamaGreenTint,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: '#B8E0C9',
+    padding: Spacing.md,
+  },
+  commitEmptyText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: Palette.jamaGreen,
+  },
+  commitCard: {
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    padding: Spacing.md,
+    marginBottom: Spacing.sm,
+    ...Shadows.card,
+  },
+  commitCardOverdue: {
+    backgroundColor: Palette.baakiRedTint,
+    borderColor: '#F5C2C2',
+  },
+  commitCardSoon: {
+    backgroundColor: Palette.warningTint,
+    borderColor: '#F3D29D',
+  },
+  commitTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  commitName: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: Palette.textPrimary,
+  },
+  commitMeta: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: Palette.textSecondary,
+    marginTop: 2,
+  },
+  commitNote: {
+    fontSize: 11.5,
+    fontStyle: 'italic',
+    color: Palette.textSecondary,
+    marginTop: 2,
+  },
+  commitStatusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  commitStatusText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: Palette.white,
+  },
+  commitAmount: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: Palette.baakiRed,
+    marginTop: 4,
+  },
+  commitActions: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    marginTop: Spacing.sm,
+    paddingTop: Spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(24, 35, 40, 0.08)',
+  },
+  commitMiniBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Palette.white,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  commitMiniText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: Palette.overlay,
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: Palette.ivoryBg,
+    borderTopLeftRadius: Radii.xl,
+    borderTopRightRadius: Radii.xl,
+    maxHeight: '85%',
+    minHeight: 320,
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.lg,
+    paddingBottom: Spacing.xl,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingBottom: Spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: Palette.ivoryBorder,
+  },
+  modalTitle: {
+    ...Typography.title,
+    color: Palette.maroon,
+  },
+  modalSub: {
+    fontSize: 12,
+    color: Palette.textSecondary,
+    marginTop: 2,
+  },
+  modalCenter: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: Spacing.xxxl,
+    gap: Spacing.xs,
+  },
+  modalList: {
+    paddingVertical: Spacing.md,
+    gap: Spacing.sm,
+  },
+  pendingItemCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    backgroundColor: Palette.white,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    borderColor: Palette.ivoryBorder,
+    padding: Spacing.md,
+    ...Shadows.card,
+  },
+  pendingTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginBottom: 4,
+  },
+  kindPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+  },
+  kindPillBill: {
+    backgroundColor: Palette.maroonTint,
+  },
+  kindPillJama: {
+    backgroundColor: Palette.jamaGreenTint,
+  },
+  kindPillText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+  },
+  pendingDate: {
+    fontSize: 11,
+    color: Palette.textMuted,
+    fontWeight: '600',
+  },
+  pendingCustomer: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: Palette.textPrimary,
+  },
+  pendingVillage: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Palette.textSecondary,
+  },
+  pendingTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: Palette.maroon,
+    marginTop: 1,
+  },
+  pendingSub: {
+    fontSize: 11.5,
+    color: Palette.textSecondary,
+    marginTop: 1,
+  },
+  doneBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Palette.jamaGreen,
+    borderRadius: Radii.md,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  doneBtnText: {
+    fontSize: 12.5,
+    fontWeight: '800',
     color: Palette.white,
   },
 });

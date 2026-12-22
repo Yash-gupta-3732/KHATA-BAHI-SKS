@@ -45,6 +45,7 @@ export default function AddOrEditPaymentScreen() {
   const [mode, setMode] = useState<PaymentMode>('Cash');
   const [linkedTxId, setLinkedTxId] = useState<string | null>(initialLinkedTxId || null);
   const [notes, setNotes] = useState('');
+  const [hardCopyAdded, setHardCopyAdded] = useState(false);
   const [sales, setSales] = useState<SaleTransaction[]>([]);
   const [saving, setSaving] = useState(false);
   const [loadedExisting, setLoadedExisting] = useState(false);
@@ -80,6 +81,7 @@ export default function AddOrEditPaymentScreen() {
             setMode(found.mode);
             setLinkedTxId(found.linkedTxId);
             setNotes(found.notes);
+            setHardCopyAdded(Boolean(found.hardCopyAdded));
             setLoadedExisting(true);
           }
         }
@@ -109,6 +111,7 @@ export default function AddOrEditPaymentScreen() {
         mode,
         linkedTxId,
         notes: notes.trim(),
+        hardCopyAdded,
       };
       if (isEditing && paymentId) {
         await editPayment(selectedCustomerId, paymentId, payload);
@@ -298,6 +301,48 @@ export default function AddOrEditPaymentScreen() {
             placeholderTextColor={Palette.textMuted}
             style={styles.input}
           />
+
+          <Pressable
+            onPress={() => setHardCopyAdded((v) => !v)}
+            style={[
+              styles.hardCopyRow,
+              hardCopyAdded ? styles.hardCopyRowDone : styles.hardCopyRowPending,
+            ]}>
+            <View style={styles.hardCopyLeft}>
+              <Ionicons
+                name={hardCopyAdded ? 'checkbox' : 'square-outline'}
+                size={22}
+                color={hardCopyAdded ? Palette.jamaGreen : Palette.warning}
+              />
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={[
+                    styles.hardCopyTitle,
+                    { color: hardCopyAdded ? Palette.jamaGreen : Palette.warning },
+                  ]}>
+                  Hard Copy Register Mein Add Kiya?
+                </Text>
+                <Text style={styles.hardCopySub}>
+                  {hardCopyAdded
+                    ? 'Haan, register mein likh diya gaya hai'
+                    : 'Abhi Pending — baad mein Dashboard par yaad dilayega'}
+                </Text>
+              </View>
+            </View>
+            <View
+              style={[
+                styles.hardCopyBadge,
+                {
+                  backgroundColor: hardCopyAdded
+                    ? Palette.jamaGreen
+                    : Palette.warning,
+                },
+              ]}>
+              <Text style={styles.hardCopyBadgeText}>
+                {hardCopyAdded ? 'Done ✓' : 'Pending'}
+              </Text>
+            </View>
+          </Pressable>
 
           {selectedCustomer && !isEditing && (
             <View style={styles.projectedBox}>
@@ -541,6 +586,49 @@ const styles = StyleSheet.create({
   saveBtnText: {
     fontSize: 15,
     fontWeight: '700',
+    color: Palette.white,
+  },
+  hardCopyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    borderWidth: 1,
+    borderRadius: Radii.md,
+    padding: Spacing.md,
+    marginTop: Spacing.md,
+  },
+  hardCopyRowPending: {
+    backgroundColor: Palette.warningTint,
+    borderColor: '#F3D29D',
+  },
+  hardCopyRowDone: {
+    backgroundColor: Palette.jamaGreenTint,
+    borderColor: '#B8E0C9',
+  },
+  hardCopyLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  hardCopyTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  hardCopySub: {
+    fontSize: 11.5,
+    color: Palette.textSecondary,
+    marginTop: 1,
+  },
+  hardCopyBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+  },
+  hardCopyBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '800',
     color: Palette.white,
   },
 });

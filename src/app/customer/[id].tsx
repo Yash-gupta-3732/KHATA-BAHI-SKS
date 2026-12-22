@@ -21,6 +21,7 @@ import {
   formatCustomerRelation,
   formatDateDDMMMYYYY,
   formatINR,
+  getCommitmentStatus,
   isValidIndianPhone,
 } from '@/utils/format';
 import {
@@ -41,6 +42,8 @@ export default function CustomerDetailScreen() {
     removeCustomer,
     removeSale,
     removePayment,
+    toggleSaleHardCopy,
+    togglePaymentHardCopy,
     sendWhatsAppReminder,
   } = useShopData();
 
@@ -205,6 +208,24 @@ export default function CustomerDetailScreen() {
     });
   };
 
+  const handleToggleSaleHardCopy = async (tx: SaleTransaction) => {
+    try {
+      await toggleSaleHardCopy(customer.id, tx.id, !tx.hardCopyAdded);
+    } catch (err) {
+      showAlert('Update Error', err instanceof Error ? err.message : 'Failed');
+    }
+  };
+
+  const handleTogglePaymentHardCopy = async (pay: JamaPayment) => {
+    try {
+      await togglePaymentHardCopy(customer.id, pay.id, !pay.hardCopyAdded);
+    } catch (err) {
+      showAlert('Update Error', err instanceof Error ? err.message : 'Failed');
+    }
+  };
+
+  const headerCommitment = getCommitmentStatus(customer.nextCommitmentDate, displayBaaki);
+
   return (
     <View style={styles.root}>
       <Stack.Screen
@@ -256,6 +277,39 @@ export default function CustomerDetailScreen() {
                 <Text style={styles.fatherText}>
                   Ghar ke paas: {customer.landmark}
                 </Text>
+              ) : null}
+              {headerCommitment && customer.nextCommitmentDate ? (
+                <View
+                  style={[
+                    styles.headerCommitBadge,
+                    headerCommitment.kind === 'OVERDUE'
+                      ? styles.commitBadgeOverdue
+                      : styles.commitBadgeSoon,
+                  ]}>
+                  <Ionicons
+                    name={headerCommitment.kind === 'OVERDUE' ? 'alert-circle' : 'calendar'}
+                    size={13}
+                    color={
+                      headerCommitment.kind === 'OVERDUE'
+                        ? Palette.baakiRed
+                        : Palette.warning
+                    }
+                  />
+                  <Text
+                    style={[
+                      styles.headerCommitText,
+                      {
+                        color:
+                          headerCommitment.kind === 'OVERDUE'
+                            ? Palette.baakiRed
+                            : Palette.warning,
+                      },
+                    ]}>
+                    Vaada: {formatDateDDMMMYYYY(customer.nextCommitmentDate)} •{' '}
+                    {headerCommitment.label}
+                    {customer.commitmentNote ? ` (${customer.commitmentNote})` : ''}
+                  </Text>
+                </View>
               ) : null}
             </View>
 
@@ -497,6 +551,69 @@ export default function CustomerDetailScreen() {
                   ) : null}
                   {tx.notes ? <Text style={styles.noteLine}>Note: {tx.notes}</Text> : null}
 
+                  <View style={styles.statusActionRow}>
+                    <Pressable
+                      onPress={(e) => {
+                        e.stopPropagation();
+                        void handleToggleSaleHardCopy(tx);
+                      }}
+                      style={[
+                        styles.hardCopyPill,
+                        tx.hardCopyAdded
+                          ? styles.hardCopyPillDone
+                          : styles.hardCopyPillPending,
+                      ]}>
+                      <Ionicons
+                        name={tx.hardCopyAdded ? 'checkmark-circle' : 'book-outline'}
+                        size={12}
+                        color={tx.hardCopyAdded ? Palette.jamaGreen : Palette.warning}
+                      />
+                      <Text
+                        style={[
+                          styles.hardCopyPillText,
+                          {
+                            color: tx.hardCopyAdded
+                              ? Palette.jamaGreen
+                              : Palette.warning,
+                          },
+                        ]}>
+                        {tx.hardCopyAdded ? 'Hard Copy ✓ Done' : 'Hard Copy Pending'}
+                      </Text>
+                    </Pressable>
+
+                    {tx.commitmentDate && liveBaaki > 0 ? (() => {
+                      const cs = getCommitmentStatus(tx.commitmentDate, liveBaaki);
+                      const isOverdue = cs?.kind === 'OVERDUE';
+                      return (
+                        <View
+                          style={[
+                            styles.billCommitPill,
+                            isOverdue
+                              ? styles.commitBadgeOverdue
+                              : styles.commitBadgeSoon,
+                          ]}>
+                          <Ionicons
+                            name={isOverdue ? 'alert-circle' : 'time-outline'}
+                            size={11}
+                            color={isOverdue ? Palette.baakiRed : Palette.warning}
+                          />
+                          <Text
+                            style={[
+                              styles.billCommitText,
+                              {
+                                color: isOverdue
+                                  ? Palette.baakiRed
+                                  : Palette.warning,
+                              },
+                            ]}>
+                            Vaada: {formatDateDDMMMYYYY(tx.commitmentDate)}
+                            {cs ? ` (${cs.label})` : ''}
+                          </Text>
+                        </View>
+                      );
+                    })() : null}
+                  </View>
+
                   <View style={styles.txNumbersRow}>
                     <View>
                       <Text style={styles.txNumLabel}>Total Bill</Text>
@@ -569,6 +686,44 @@ export default function CustomerDetailScreen() {
               </View>
 
               <Text style={styles.linkedBillText}>{entry.detail}</Text>
+
+              {entry.payment ? (
+                <View style={styles.statusActionRow}>
+                  <Pressable
+                    onPress={() => void handleTogglePaymentHardCopy(entry.payment!)}
+                    style={[
+                      styles.hardCopyPill,
+                      entry.payment.hardCopyAdded
+                        ? styles.hardCopyPillDone
+                        : styles.hardCopyPillPending,
+                    ]}>
+                    <Ionicons
+                      name={
+                        entry.payment.hardCopyAdded ? 'checkmark-circle' : 'book-outline'
+                      }
+                      size={12}
+                      color={
+                        entry.payment.hardCopyAdded
+                          ? Palette.jamaGreen
+                          : Palette.warning
+                      }
+                    />
+                    <Text
+                      style={[
+                        styles.hardCopyPillText,
+                        {
+                          color: entry.payment.hardCopyAdded
+                            ? Palette.jamaGreen
+                            : Palette.warning,
+                        },
+                      ]}>
+                      {entry.payment.hardCopyAdded
+                        ? 'Hard Copy ✓ Done'
+                        : 'Hard Copy Pending'}
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
 
               <View style={styles.runningRow}>
                 <Text style={styles.runningLabel}>Updated Baaki after this Jama:</Text>
@@ -1043,5 +1198,70 @@ const styles = StyleSheet.create({
   emptySub: {
     ...Typography.caption,
     textAlign: 'center',
+  },
+  headerCommitBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: Radii.md,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    marginTop: Spacing.xs,
+    alignSelf: 'flex-start',
+  },
+  commitBadgeOverdue: {
+    backgroundColor: Palette.baakiRedTint,
+    borderColor: '#F5C2C2',
+  },
+  commitBadgeSoon: {
+    backgroundColor: Palette.warningTint,
+    borderColor: '#F3D29D',
+  },
+  headerCommitText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    flexShrink: 1,
+  },
+  statusActionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: Spacing.sm,
+  },
+  hardCopyPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  hardCopyPillPending: {
+    backgroundColor: Palette.warningTint,
+    borderColor: '#F3D29D',
+  },
+  hardCopyPillDone: {
+    backgroundColor: Palette.jamaGreenTint,
+    borderColor: '#B8E0C9',
+  },
+  hardCopyPillText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  billCommitPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  billCommitText: {
+    fontSize: 10.5,
+    fontWeight: '700',
   },
 });

@@ -22,7 +22,13 @@ import {
   SaleLineItem,
 } from '@/types/khata';
 import { showAlert } from '@/utils/dialogs';
-import { formatINR, parsePositiveNumber } from '@/utils/format';
+import {
+  addDaysMs,
+  addMonthsMs,
+  formatDateDDMMMYYYY,
+  formatINR,
+  parsePositiveNumber,
+} from '@/utils/format';
 import { getSaleLineItems, roundMoney } from '@/utils/ledger';
 
 interface LineItemDraft {
@@ -71,6 +77,11 @@ export default function AddOrEditSaleScreen() {
   const [oldExchangeDetails, setOldExchangeDetails] = useState('');
   const [notes, setNotes] = useState('');
 
+  // Commitment Date (Vaada Date) & Hard Copy Check
+  const [commitmentDateMs, setCommitmentDateMs] = useState<number | null>(null);
+  const [commitmentNote, setCommitmentNote] = useState('');
+  const [hardCopyAdded, setHardCopyAdded] = useState(false);
+
   const [saving, setSaving] = useState(false);
   const [loadedExisting, setLoadedExisting] = useState(false);
 
@@ -110,6 +121,9 @@ export default function AddOrEditSaleScreen() {
           );
           setOldExchangeDetails(found.oldExchangeDetails);
           setNotes(found.notes);
+          setCommitmentDateMs(found.commitmentDate ?? null);
+          setCommitmentNote(found.commitmentNote ?? '');
+          setHardCopyAdded(Boolean(found.hardCopyAdded));
           if (
             found.oldExchangeAmount > 0 ||
             found.oldExchangeDetails ||
@@ -214,6 +228,9 @@ export default function AddOrEditSaleScreen() {
         weightGrams: weightSum > 0 ? roundMoney(weightSum) : null,
         metalPurity: primaryPurity,
         notes: notes.trim(),
+        commitmentDate: commitmentDateMs,
+        commitmentNote: commitmentDateMs ? commitmentNote.trim() : '',
+        hardCopyAdded,
       };
       if (isEditing && txId) {
         await editSale(customerId, txId, payload);
@@ -469,6 +486,122 @@ export default function AddOrEditSaleScreen() {
               </Text>
             </View>
           </View>
+        </View>
+
+        {/* Commitment Date (Vaada) & Hard Copy Check */}
+        <View style={styles.card}>
+          <View style={styles.itemsHeader}>
+            <View style={styles.itemsTitleWrap}>
+              <Ionicons name="calendar-outline" size={18} color={Palette.maroon} />
+              <Text style={styles.sectionTitle}>Payment Commitment (Optional)</Text>
+            </View>
+            {commitmentDateMs !== null && (
+              <Pressable
+                onPress={() => {
+                  setCommitmentDateMs(null);
+                  setCommitmentNote('');
+                }}
+                hitSlop={8}>
+                <Text style={styles.clearLink}>Clear</Text>
+              </Pressable>
+            )}
+          </View>
+
+          <Text style={styles.helperSub}>
+            Grahak ne paisa dene ka vaada kab kiya? (7 din pehle Dashboard par reminder dikhega)
+          </Text>
+
+          <View style={styles.purityWrap}>
+            {[
+              { label: '+7 Din', calc: () => addDaysMs(dateMs, 7) },
+              { label: '+15 Din', calc: () => addDaysMs(dateMs, 15) },
+              { label: '+1 Mahina', calc: () => addMonthsMs(dateMs, 1) },
+              { label: '+3 Mahina', calc: () => addMonthsMs(dateMs, 3) },
+            ].map((preset) => {
+              const targetMs = preset.calc();
+              const active =
+                commitmentDateMs !== null &&
+                formatDateDDMMMYYYY(commitmentDateMs) === formatDateDDMMMYYYY(targetMs);
+              return (
+                <Pressable
+                  key={preset.label}
+                  onPress={() => setCommitmentDateMs(targetMs)}
+                  style={[styles.chip, active && styles.chipActive]}>
+                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                    {preset.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={{ marginTop: Spacing.sm }}>
+            <DateField
+              label={
+                commitmentDateMs
+                  ? `Vaada Date: ${formatDateDDMMMYYYY(commitmentDateMs)}`
+                  : 'Custom Vaada Date Chunein'
+              }
+              valueMs={commitmentDateMs ?? addMonthsMs(dateMs, 1)}
+              onChangeMs={(ms) => setCommitmentDateMs(ms)}
+              maxDateYears={3}
+            />
+          </View>
+
+          {commitmentDateMs !== null && (
+            <>
+              <Text style={styles.label}>Commitment Note (Optional)</Text>
+              <TextInput
+                value={commitmentNote}
+                onChangeText={setCommitmentNote}
+                placeholder="e.g., Fasal ke baad denge, salary ke baad"
+                placeholderTextColor={Palette.textMuted}
+                style={styles.input}
+              />
+            </>
+          )}
+
+          <Pressable
+            onPress={() => setHardCopyAdded((v) => !v)}
+            style={[
+              styles.hardCopyRow,
+              hardCopyAdded ? styles.hardCopyRowDone : styles.hardCopyRowPending,
+            ]}>
+            <View style={styles.hardCopyLeft}>
+              <Ionicons
+                name={hardCopyAdded ? 'checkbox' : 'square-outline'}
+                size={22}
+                color={hardCopyAdded ? Palette.jamaGreen : Palette.warning}
+              />
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={[
+                    styles.hardCopyTitle,
+                    { color: hardCopyAdded ? Palette.jamaGreen : Palette.warning },
+                  ]}>
+                  Hard Copy Register Mein Add Kiya?
+                </Text>
+                <Text style={styles.hardCopySub}>
+                  {hardCopyAdded
+                    ? 'Haan, register mein likh diya gaya hai'
+                    : 'Abhi Pending — baad mein Dashboard par yaad dilayega'}
+                </Text>
+              </View>
+            </View>
+            <View
+              style={[
+                styles.hardCopyBadge,
+                {
+                  backgroundColor: hardCopyAdded
+                    ? Palette.jamaGreen
+                    : Palette.warning,
+                },
+              ]}>
+              <Text style={styles.hardCopyBadgeText}>
+                {hardCopyAdded ? 'Done ✓' : 'Pending'}
+              </Text>
+            </View>
+          </Pressable>
         </View>
 
         {/* Collapsible Old Exchange & Notes (Optional) */}
@@ -839,6 +972,59 @@ const styles = StyleSheet.create({
   saveBtnText: {
     fontSize: 15,
     fontWeight: '700',
+    color: Palette.white,
+  },
+  clearLink: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Palette.baakiRed,
+  },
+  helperSub: {
+    fontSize: 12,
+    color: Palette.textSecondary,
+    marginBottom: Spacing.sm,
+  },
+  hardCopyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    borderWidth: 1,
+    borderRadius: Radii.md,
+    padding: Spacing.md,
+    marginTop: Spacing.xs,
+  },
+  hardCopyRowPending: {
+    backgroundColor: Palette.warningTint,
+    borderColor: '#F3D29D',
+  },
+  hardCopyRowDone: {
+    backgroundColor: Palette.jamaGreenTint,
+    borderColor: '#B8E0C9',
+  },
+  hardCopyLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  hardCopyTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  hardCopySub: {
+    fontSize: 11.5,
+    color: Palette.textSecondary,
+    marginTop: 1,
+  },
+  hardCopyBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+  },
+  hardCopyBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '800',
     color: Palette.white,
   },
 });

@@ -211,3 +211,68 @@ export function startOfMonthMs(epochMs = Date.now()): number {
   d.setHours(0, 0, 0, 0);
   return d.getTime();
 }
+
+export function addDaysMs(baseMs: number, days: number): number {
+  const d = new Date(baseMs);
+  d.setHours(12, 0, 0, 0);
+  d.setDate(d.getDate() + days);
+  return d.getTime();
+}
+
+export function addMonthsMs(baseMs: number, months: number): number {
+  const d = new Date(baseMs);
+  const targetDay = d.getDate();
+  d.setHours(12, 0, 0, 0);
+  d.setDate(1);
+  d.setMonth(d.getMonth() + months);
+  const maxDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(targetDay, maxDay));
+  return d.getTime();
+}
+
+export interface CommitmentStatus {
+  kind: 'OVERDUE' | 'TODAY' | 'SOON';
+  daysDiff: number;
+  label: string;
+}
+
+/**
+ * Returns commitment alert status when customer still has Net Baaki > 0
+ * and the promised date is overdue, today, or within `windowDays` (default 7).
+ */
+export function getCommitmentStatus(
+  commitmentDateMs: number | null | undefined,
+  balanceDue: number,
+  nowMs = Date.now(),
+  windowDays = 7
+): CommitmentStatus | null {
+  if (!commitmentDateMs || !Number.isFinite(commitmentDateMs) || balanceDue <= 0) {
+    return null;
+  }
+  const daysDiff = Math.round(
+    (startOfDayMs(commitmentDateMs) - startOfDayMs(nowMs)) / 86_400_000
+  );
+  if (daysDiff < 0) {
+    const overdueDays = Math.abs(daysDiff);
+    return {
+      kind: 'OVERDUE',
+      daysDiff,
+      label: `Overdue ${overdueDays} din`,
+    };
+  }
+  if (daysDiff === 0) {
+    return {
+      kind: 'TODAY',
+      daysDiff: 0,
+      label: 'Aaj Due',
+    };
+  }
+  if (daysDiff <= windowDays) {
+    return {
+      kind: 'SOON',
+      daysDiff,
+      label: `${daysDiff} din baaki`,
+    };
+  }
+  return null;
+}

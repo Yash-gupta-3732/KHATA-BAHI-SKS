@@ -19,6 +19,7 @@ import {
   formatCustomerRelation,
   formatDateDDMMMYYYY,
   formatINR,
+  getCommitmentStatus,
 } from '@/utils/format';
 import { computePerBillLiveStatus, getSaleLineItems } from '@/utils/ledger';
 
@@ -28,7 +29,14 @@ export default function BillDetailScreen() {
     txId: string;
     customerId: string;
   }>();
-  const { customers, subscribeLedgerForCustomer, removeSale, removePayment } = useShopData();
+  const {
+    customers,
+    subscribeLedgerForCustomer,
+    removeSale,
+    removePayment,
+    toggleSaleHardCopy,
+    togglePaymentHardCopy,
+  } = useShopData();
 
   const cachedCustomer = customers.find((c) => c.id === customerId) ?? null;
   const [liveCustomer, setLiveCustomer] = useState<Customer | null>(null);
@@ -136,6 +144,26 @@ export default function BillDetailScreen() {
     0,
     (billStatus?.installmentsApplied ?? 0) - linkedSum
   );
+
+  const handleToggleSaleHardCopy = async () => {
+    if (!sale || !customerId) return;
+    try {
+      await toggleSaleHardCopy(customerId, sale.id, !sale.hardCopyAdded);
+    } catch (err) {
+      showAlert('Update Error', err instanceof Error ? err.message : 'Failed');
+    }
+  };
+
+  const handleTogglePaymentHardCopy = async (pay: JamaPayment) => {
+    if (!customerId) return;
+    try {
+      await togglePaymentHardCopy(customerId, pay.id, !pay.hardCopyAdded);
+    } catch (err) {
+      showAlert('Update Error', err instanceof Error ? err.message : 'Failed');
+    }
+  };
+
+  const commitmentStatus = getCommitmentStatus(sale.commitmentDate, liveBaaki);
 
   return (
     <View style={styles.root}>
@@ -248,6 +276,105 @@ export default function BillDetailScreen() {
             <Text style={styles.editBtnText}>Edit Bill</Text>
           </Pressable>
         </View>
+
+        {/* Hard Copy Register Status + Commitment Banner */}
+        <Pressable
+          onPress={() => void handleToggleSaleHardCopy()}
+          style={[
+            styles.hardCopyCard,
+            sale.hardCopyAdded ? styles.hardCopyCardDone : styles.hardCopyCardPending,
+          ]}>
+          <View style={styles.hardCopyLeft}>
+            <Ionicons
+              name={sale.hardCopyAdded ? 'checkmark-circle' : 'book-outline'}
+              size={22}
+              color={sale.hardCopyAdded ? Palette.jamaGreen : Palette.warning}
+            />
+            <View style={{ flex: 1 }}>
+              <Text
+                style={[
+                  styles.hardCopyTitle,
+                  { color: sale.hardCopyAdded ? Palette.jamaGreen : Palette.warning },
+                ]}>
+                {sale.hardCopyAdded
+                  ? 'Hard Copy Register: ✓ Done'
+                  : 'Hard Copy Register: Pending'}
+              </Text>
+              <Text style={styles.hardCopySub}>
+                {sale.hardCopyAdded
+                  ? 'Tap karke wapas Pending kar sakte hain'
+                  : 'Register mein likhne ke baad yahan tap karke Done karein'}
+              </Text>
+            </View>
+          </View>
+          <View
+            style={[
+              styles.hardCopyTogglePill,
+              {
+                backgroundColor: sale.hardCopyAdded
+                  ? Palette.jamaGreen
+                  : Palette.warning,
+              },
+            ]}>
+            <Text style={styles.hardCopyToggleText}>
+              {sale.hardCopyAdded ? 'Done ✓' : 'Mark Done'}
+            </Text>
+          </View>
+        </Pressable>
+
+        {sale.commitmentDate ? (
+          <View
+            style={[
+              styles.commitBanner,
+              commitmentStatus?.kind === 'OVERDUE'
+                ? styles.commitBannerOverdue
+                : liveBaaki <= 0
+                ? styles.hardCopyCardDone
+                : styles.commitBannerSoon,
+            ]}>
+            <Ionicons
+              name={
+                liveBaaki <= 0
+                  ? 'checkmark-circle-outline'
+                  : commitmentStatus?.kind === 'OVERDUE'
+                  ? 'alert-circle-outline'
+                  : 'calendar-outline'
+              }
+              size={20}
+              color={
+                liveBaaki <= 0
+                  ? Palette.jamaGreen
+                  : commitmentStatus?.kind === 'OVERDUE'
+                  ? Palette.baakiRed
+                  : Palette.warning
+              }
+            />
+            <View style={{ flex: 1 }}>
+              <Text
+                style={[
+                  styles.hardCopyTitle,
+                  {
+                    color:
+                      liveBaaki <= 0
+                        ? Palette.jamaGreen
+                        : commitmentStatus?.kind === 'OVERDUE'
+                        ? Palette.baakiRed
+                        : Palette.warning,
+                  },
+                ]}>
+                Vaada Date: {formatDateDDMMMYYYY(sale.commitmentDate)}
+                {liveBaaki <= 0
+                  ? ' • Settled'
+                  : commitmentStatus
+                  ? ` • ${commitmentStatus.label}`
+                  : ''}
+              </Text>
+              {sale.commitmentNote ? (
+                <Text style={styles.hardCopySub}>{sale.commitmentNote}</Text>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
 
         {/* Full Itemized Saman List */}
         <View style={styles.card}>
@@ -367,6 +494,31 @@ export default function BillDetailScreen() {
                   {formatDateDDMMMYYYY(pay.date)}
                   {pay.notes ? ` • ${pay.notes}` : ''}
                 </Text>
+                <Pressable
+                  onPress={() => void handleTogglePaymentHardCopy(pay)}
+                  style={[
+                    styles.miniCopyPill,
+                    pay.hardCopyAdded
+                      ? styles.hardCopyCardDone
+                      : styles.hardCopyCardPending,
+                  ]}>
+                  <Ionicons
+                    name={pay.hardCopyAdded ? 'checkmark-circle' : 'book-outline'}
+                    size={11}
+                    color={pay.hardCopyAdded ? Palette.jamaGreen : Palette.warning}
+                  />
+                  <Text
+                    style={[
+                      styles.miniCopyText,
+                      {
+                        color: pay.hardCopyAdded
+                          ? Palette.jamaGreen
+                          : Palette.warning,
+                      },
+                    ]}>
+                    {pay.hardCopyAdded ? 'Copy ✓' : 'Copy Pending'}
+                  </Text>
+                </Pressable>
               </View>
               <View style={styles.jamaRight}>
                 <Text style={styles.jamaAmount}>+{formatINR(pay.amount)}</Text>
@@ -718,5 +870,78 @@ const styles = StyleSheet.create({
   },
   greenText: {
     color: Palette.jamaGreen,
+  },
+  hardCopyCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    borderWidth: 1,
+    borderRadius: Radii.lg,
+    padding: Spacing.md,
+  },
+  hardCopyCardPending: {
+    backgroundColor: Palette.warningTint,
+    borderColor: '#F3D29D',
+  },
+  hardCopyCardDone: {
+    backgroundColor: Palette.jamaGreenTint,
+    borderColor: '#B8E0C9',
+  },
+  hardCopyLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  hardCopyTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  hardCopySub: {
+    fontSize: 11.5,
+    color: Palette.textSecondary,
+    marginTop: 2,
+  },
+  hardCopyTogglePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+  },
+  hardCopyToggleText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: Palette.white,
+  },
+  commitBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    borderWidth: 1,
+    borderRadius: Radii.lg,
+    padding: Spacing.md,
+  },
+  commitBannerOverdue: {
+    backgroundColor: Palette.baakiRedTint,
+    borderColor: '#F5C2C2',
+  },
+  commitBannerSoon: {
+    backgroundColor: Palette.warningTint,
+    borderColor: '#F3D29D',
+  },
+  miniCopyPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    marginTop: 4,
+  },
+  miniCopyText: {
+    fontSize: 10,
+    fontWeight: '800',
   },
 });

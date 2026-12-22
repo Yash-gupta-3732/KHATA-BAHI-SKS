@@ -226,6 +226,8 @@ export async function exportFullLedgerCsvBackup(
     'Old Exchange (INR)',
     'Net Bill (INR)',
     'Paid / Jama (INR)',
+    'Commitment Date',
+    'Hard Copy Added',
     'Notes / Exchange Details',
   ];
 
@@ -264,7 +266,9 @@ export async function exportFullLedgerCsvBackup(
         tx.oldExchangeAmount,
         tx.netPayable,
         tx.initialPaid,
-        [tx.oldExchangeDetails, tx.notes].filter(Boolean).join(' | '),
+        tx.commitmentDate ? formatDateDDMMMYYYY(tx.commitmentDate) : '',
+        tx.hardCopyAdded ? 'Yes' : 'Pending',
+        [tx.oldExchangeDetails, tx.commitmentNote, tx.notes].filter(Boolean).join(' | '),
       ],
     });
   }
@@ -292,6 +296,8 @@ export async function exportFullLedgerCsvBackup(
         '',
         '',
         pay.amount,
+        '',
+        pay.hardCopyAdded ? 'Yes' : 'Pending',
         pay.notes,
       ],
     });

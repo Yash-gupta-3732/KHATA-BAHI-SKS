@@ -21,7 +21,10 @@ import {
   deleteJamaPayment,
   deleteSaleTransaction,
   fetchAllLedgerDataForBackup,
+  fetchPendingHardCopyEntries,
   saveShopProfile,
+  setPaymentHardCopyAdded,
+  setSaleHardCopyAdded,
   subscribeCustomerDetail,
   subscribeCustomerPayments,
   subscribeCustomerTransactions,
@@ -38,15 +41,18 @@ import {
   DEFAULT_SHOP_PROFILE,
   JamaPayment,
   KhataFilterState,
+  PendingHardCopyEntry,
   SaleTransaction,
   ShopProfile,
   VillageSummary,
 } from '@/types/khata';
 import {
+  CommitmentStatus,
   buildWhatsAppReminderText,
   buildWhatsAppUrl,
   endOfDayMs,
   formatBillRef,
+  getCommitmentStatus,
   isValidIndianPhone,
   normalizeVillage,
   resolveRelationType,
@@ -55,7 +61,11 @@ import {
   startOfMonthMs,
   stripRelationPrefix,
 } from '@/utils/format';
-import { computeCustomerTotalsFromLedger, summarizeSaleMetals } from '@/utils/ledger';
+import {
+  computeCustomerTotalsFromLedger,
+  computePerBillLiveStatus,
+  summarizeSaleMetals,
+} from '@/utils/ledger';
 
 export const DEFAULT_KHATA_FILTER: KhataFilterState = {
   search: '',
@@ -96,6 +106,9 @@ function buildInitialDemoData(): {
         createdAt: now - 30 * day,
         latestItemSummary: 'Mangalsutra (12 Dec 2026)',
         billRefs: ['Book 1 • Bill #101'],
+        nextCommitmentDate: now - 2 * day,
+        commitmentNote: 'Fasal ke baad dene ka vaada',
+        pendingHardCopyCount: 2,
       },
       {
         id: 'demo-c2',
@@ -115,6 +128,9 @@ function buildInitialDemoData(): {
         createdAt: now - 20 * day,
         latestItemSummary: 'Payal (09 Dec 2026)',
         billRefs: ['Book 1 • Bill #102'],
+        nextCommitmentDate: now + 3 * day,
+        commitmentNote: 'Salary aane ke baad jama',
+        pendingHardCopyCount: 1,
       },
       {
         id: 'demo-c3',
@@ -134,6 +150,9 @@ function buildInitialDemoData(): {
         createdAt: now - 45 * day,
         latestItemSummary: 'Ring (04 Dec 2026)',
         billRefs: ['Book 1 • Bill #103'],
+        nextCommitmentDate: null,
+        commitmentNote: '',
+        pendingHardCopyCount: 0,
       },
     ],
     transactions: {
@@ -155,6 +174,9 @@ function buildInitialDemoData(): {
           weightGrams: 11.4,
           metalPurity: '22K Gold',
           notes: 'Shaadi order',
+          commitmentDate: now - 2 * day,
+          commitmentNote: 'Fasal ke baad dene ka vaada',
+          hardCopyAdded: false,
           createdAt: now - 15 * day,
         },
       ],
@@ -176,6 +198,9 @@ function buildInitialDemoData(): {
           weightGrams: 220,
           metalPurity: 'Silver',
           notes: 'Heavy bridal payal',
+          commitmentDate: now + 3 * day,
+          commitmentNote: 'Salary aane ke baad jama',
+          hardCopyAdded: false,
           createdAt: now - 10 * day,
         },
       ],
@@ -197,6 +222,9 @@ function buildInitialDemoData(): {
           weightGrams: 2.6,
           metalPurity: '22K Gold',
           notes: 'Cash settled',
+          commitmentDate: null,
+          commitmentNote: '',
+          hardCopyAdded: true,
           createdAt: now - 18 * day,
         },
       ],
@@ -211,6 +239,7 @@ function buildInitialDemoData(): {
           mode: 'UPI',
           linkedTxId: 'demo-t1',
           notes: 'First kist via PhonePe',
+          hardCopyAdded: false,
           createdAt: now - 2 * day,
         },
       ],
@@ -223,6 +252,7 @@ function buildInitialDemoData(): {
           mode: 'Cash',
           linkedTxId: 'demo-t2',
           notes: 'Cash jama at shop',
+          hardCopyAdded: true,
           createdAt: now - 5 * day,
         },
       ],
@@ -239,6 +269,9 @@ interface ShopDataContextValue {
   totalMarketBaaki: number;
   totalJamaCollected: number;
   activeUdhaarCount: number;
+  commitmentReminders: { customer: Customer; status: CommitmentStatus }[];
+  totalPendingHardCopyCount: number;
+  hasUnsyncedHardCopyDocs: boolean;
   villageSummaries: VillageSummary[];
   availableVillages: string[];
   availableParaMohallas: string[];
@@ -257,6 +290,9 @@ interface ShopDataContextValue {
   addPayment: (customerId: string, input: PaymentInput) => Promise<string>;
   editPayment: (customerId: string, paymentId: string, input: PaymentInput) => Promise<void>;
   removePayment: (customerId: string, paymentId: string) => Promise<void>;
+  toggleSaleHardCopy: (customerId: string, txId: string, added: boolean) => Promise<void>;
+  togglePaymentHardCopy: (customerId: string, paymentId: string, added: boolean) => Promise<void>;
+  getPendingHardCopyList: () => Promise<PendingHardCopyEntry[]>;
   reconcileCustomer: (customerId: string) => Promise<void>;
   subscribeLedgerForCustomer: (
     customerId: string,
@@ -362,6 +398,32 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
     [customers]
   );
 
+  const commitmentReminders = useMemo(() => {
+    const items: { customer: Customer; status: CommitmentStatus }[] = [];
+    for (const customer of customers) {
+      const status = getCommitmentStatus(
+        customer.nextCommitmentDate,
+        customer.balanceDue,
+        anchorNowMs
+      );
+      if (status) {
+        items.push({ customer, status });
+      }
+    }
+    items.sort((a, b) => a.status.daysDiff - b.status.daysDiff || b.customer.balanceDue - a.customer.balanceDue);
+    return items;
+  }, [customers, anchorNowMs]);
+
+  const totalPendingHardCopyCount = useMemo(
+    () => customers.reduce((sum, c) => sum + (c.pendingHardCopyCount ?? 0), 0),
+    [customers]
+  );
+
+  const hasUnsyncedHardCopyDocs = useMemo(
+    () => customers.some((c) => c.pendingHardCopyCount === undefined),
+    [customers]
+  );
+
   const villageSummaries = useMemo<VillageSummary[]>(() => {
     const map = new Map<string, VillageSummary>();
     for (const c of customers) {
@@ -425,6 +487,15 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
 
       if (khataFilter.status === 'BAAKI_PENDING' && c.balanceDue <= 0) return false;
       if (khataFilter.status === 'SETTLED' && c.balanceDue > 0) return false;
+      if (
+        khataFilter.status === 'COMMITMENT_DUE' &&
+        !getCommitmentStatus(c.nextCommitmentDate, c.balanceDue, anchorNowMs)
+      ) {
+        return false;
+      }
+      if (khataFilter.status === 'HARD_COPY_PENDING' && (c.pendingHardCopyCount ?? 0) <= 0) {
+        return false;
+      }
 
       if (khataFilter.metal === 'Gold' && !c.metalsPurchased.includes('Gold')) return false;
       if (khataFilter.metal === 'Silver' && !c.metalsPurchased.includes('Silver')) return false;
@@ -473,6 +544,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
       pays: JamaPayment[]
     ): Customer => {
       const { totalBilled, totalPaid, balanceDue } = computeCustomerTotalsFromLedger(txs, pays);
+      const perBillStatus = computePerBillLiveStatus(txs, pays);
       const metals = Array.from(
         new Set(txs.flatMap((t) => summarizeSaleMetals(t)))
       );
@@ -490,6 +562,36 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         )
       );
       const latestTx = [...txs].sort((a, b) => b.date - a.date)[0];
+      let earliestCommitmentTx: SaleTransaction | null = null;
+      if (balanceDue > 0) {
+        for (const t of txs) {
+          if (!t.commitmentDate) continue;
+          const liveBaaki = perBillStatus.get(t.id)?.liveBaaki ?? 0;
+          if (
+            liveBaaki > 0 &&
+            (!earliestCommitmentTx ||
+              !earliestCommitmentTx.commitmentDate ||
+              t.commitmentDate < earliestCommitmentTx.commitmentDate)
+          ) {
+            earliestCommitmentTx = t;
+          }
+        }
+        if (!earliestCommitmentTx) {
+          for (const t of txs) {
+            if (
+              t.commitmentDate &&
+              (!earliestCommitmentTx ||
+                !earliestCommitmentTx.commitmentDate ||
+                t.commitmentDate < earliestCommitmentTx.commitmentDate)
+            ) {
+              earliestCommitmentTx = t;
+            }
+          }
+        }
+      }
+      const pendingHardCopyCount =
+        txs.filter((t) => !t.hardCopyAdded).length +
+        pays.filter((p) => !p.hardCopyAdded).length;
       return {
         ...customer,
         totalBilled,
@@ -498,6 +600,9 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         metalsPurchased: metals,
         billRefs,
         hasOldExchange,
+        nextCommitmentDate: earliestCommitmentTx?.commitmentDate ?? null,
+        commitmentNote: earliestCommitmentTx?.commitmentNote ?? '',
+        pendingHardCopyCount,
         lastTransactionDate: maxDate,
         latestItemSummary: latestTx ? `${latestTx.itemName}` : undefined,
       };
@@ -541,6 +646,9 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
           metalsPurchased: [],
           billRefs: [],
           hasOldExchange: false,
+          nextCommitmentDate: null,
+          commitmentNote: '',
+          pendingHardCopyCount: 0,
           lastTransactionDate: now,
           createdAt: now,
         };
@@ -636,6 +744,9 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
           weightGrams: input.weightGrams,
           metalPurity: input.metalPurity,
           notes: input.notes.trim(),
+          commitmentDate: input.commitmentDate ?? null,
+          commitmentNote: input.commitmentDate ? (input.commitmentNote || '').trim() : '',
+          hardCopyAdded: Boolean(input.hardCopyAdded ?? false),
           createdAt: Date.now(),
         };
         setDemoStore((prev) => {
@@ -683,6 +794,10 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
                   weightGrams: input.weightGrams,
                   metalPurity: input.metalPurity,
                   notes: input.notes.trim(),
+                  commitmentDate: input.commitmentDate ?? null,
+                  commitmentNote: input.commitmentDate ? (input.commitmentNote || '').trim() : '',
+                  hardCopyAdded:
+                    input.hardCopyAdded !== undefined ? Boolean(input.hardCopyAdded) : t.hardCopyAdded,
                 }
               : t
           );
@@ -737,6 +852,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
           mode: input.mode,
           linkedTxId: input.linkedTxId,
           notes: input.notes.trim(),
+          hardCopyAdded: Boolean(input.hardCopyAdded ?? false),
           createdAt: Date.now(),
         };
         setDemoStore((prev) => {
@@ -772,6 +888,8 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
                   mode: input.mode,
                   linkedTxId: input.linkedTxId,
                   notes: input.notes.trim(),
+                  hardCopyAdded:
+                    input.hardCopyAdded !== undefined ? Boolean(input.hardCopyAdded) : p.hardCopyAdded,
                 }
               : p
           );
@@ -811,6 +929,99 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
     },
     [uid, isDemoMode, recomputeDemoCustomer]
   );
+
+  const toggleSaleHardCopy = useCallback(
+    async (customerId: string, txId: string, added: boolean) => {
+      if (!uid) throw new Error('Not signed in');
+      if (isDemoMode) {
+        setDemoStore((prev) => {
+          const nextTxs = (prev.transactions[customerId] || []).map((t) =>
+            t.id === txId ? { ...t, hardCopyAdded: added } : t
+          );
+          const pays = prev.payments[customerId] || [];
+          return {
+            ...prev,
+            transactions: { ...prev.transactions, [customerId]: nextTxs },
+            customers: prev.customers.map((c) =>
+              c.id === customerId ? recomputeDemoCustomer(c, nextTxs, pays) : c
+            ),
+          };
+        });
+        return;
+      }
+      await setSaleHardCopyAdded(uid, customerId, txId, added);
+    },
+    [uid, isDemoMode, recomputeDemoCustomer]
+  );
+
+  const togglePaymentHardCopy = useCallback(
+    async (customerId: string, paymentId: string, added: boolean) => {
+      if (!uid) throw new Error('Not signed in');
+      if (isDemoMode) {
+        setDemoStore((prev) => {
+          const txs = prev.transactions[customerId] || [];
+          const nextPays = (prev.payments[customerId] || []).map((p) =>
+            p.id === paymentId ? { ...p, hardCopyAdded: added } : p
+          );
+          return {
+            ...prev,
+            payments: { ...prev.payments, [customerId]: nextPays },
+            customers: prev.customers.map((c) =>
+              c.id === customerId ? recomputeDemoCustomer(c, txs, nextPays) : c
+            ),
+          };
+        });
+        return;
+      }
+      await setPaymentHardCopyAdded(uid, customerId, paymentId, added);
+    },
+    [uid, isDemoMode, recomputeDemoCustomer]
+  );
+
+  const getPendingHardCopyList = useCallback(async (): Promise<PendingHardCopyEntry[]> => {
+    if (!uid) return [];
+    if (isDemoMode) {
+      const entries: PendingHardCopyEntry[] = [];
+      for (const customer of demoStore.customers) {
+        const txs = demoStore.transactions[customer.id] || [];
+        const pays = demoStore.payments[customer.id] || [];
+        for (const s of txs) {
+          if (!s.hardCopyAdded) {
+            const refLabel = formatBillRef(s.billBookNo, s.billNo);
+            entries.push({
+              id: s.id,
+              kind: 'BILL',
+              customerId: customer.id,
+              customerName: customer.name,
+              village: customer.village,
+              date: s.date,
+              amount: s.totalAmount,
+              title: s.itemName,
+              subtitle: [refLabel, 'Saman Bill'].filter(Boolean).join(' • '),
+            });
+          }
+        }
+        for (const p of pays) {
+          if (!p.hardCopyAdded) {
+            entries.push({
+              id: p.id,
+              kind: 'JAMA',
+              customerId: customer.id,
+              customerName: customer.name,
+              village: customer.village,
+              date: p.date,
+              amount: p.amount,
+              title: `${p.mode} Jama`,
+              subtitle: p.notes || 'Installment Jama',
+            });
+          }
+        }
+      }
+      entries.sort((a, b) => b.date - a.date);
+      return entries;
+    }
+    return fetchPendingHardCopyEntries(uid, customers);
+  }, [uid, isDemoMode, demoStore, customers]);
 
   const reconcileCustomer = useCallback(
     async (customerId: string) => {
@@ -908,6 +1119,9 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         totalMarketBaaki,
         totalJamaCollected,
         activeUdhaarCount,
+        commitmentReminders,
+        totalPendingHardCopyCount,
+        hasUnsyncedHardCopyDocs,
         villageSummaries,
         availableVillages,
         availableParaMohallas,
@@ -925,6 +1139,9 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         addPayment,
         editPayment,
         removePayment,
+        toggleSaleHardCopy,
+        togglePaymentHardCopy,
+        getPendingHardCopyList,
         reconcileCustomer,
         subscribeLedgerForCustomer,
         getAllBackupData,

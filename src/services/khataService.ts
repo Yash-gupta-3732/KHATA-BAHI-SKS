@@ -25,6 +25,7 @@ import {
   JamaPayment,
   MetalPurity,
   PaymentMode,
+  PendingHardCopyEntry,
   RelationType,
   SaleLineItem,
   SaleTransaction,
@@ -41,6 +42,7 @@ import {
 } from '@/utils/format';
 import {
   computeCustomerTotalsFromLedger,
+  computePerBillLiveStatus,
   roundMoney,
   summarizeSaleMetals,
 } from '@/utils/ledger';
@@ -70,6 +72,9 @@ export interface SaleInput {
   weightGrams: number | null;
   metalPurity: MetalPurity | null;
   notes: string;
+  commitmentDate?: number | null;
+  commitmentNote?: string;
+  hardCopyAdded?: boolean;
 }
 
 export interface PaymentInput {
@@ -78,6 +83,7 @@ export interface PaymentInput {
   mode: PaymentMode;
   linkedTxId: string | null;
   notes: string;
+  hardCopyAdded?: boolean;
 }
 
 function isOfflineTransactionError(error: unknown): boolean {
@@ -197,6 +203,17 @@ function mapCustomerDoc(id: string, data: Record<string, unknown>): Customer {
     createdAt: toEpochMs(data.createdAt),
     latestItemSummary: data.latestItemSummary ? String(data.latestItemSummary) : undefined,
     billRefs: Array.isArray(data.billRefs) ? data.billRefs.map(String) : [],
+    nextCommitmentDate:
+      data.nextCommitmentDate !== null && data.nextCommitmentDate !== undefined
+        ? toEpochMs(data.nextCommitmentDate)
+        : null,
+    commitmentNote: data.commitmentNote ? String(data.commitmentNote).trim() : '',
+    pendingHardCopyCount:
+      data.pendingHardCopyCount !== undefined &&
+      data.pendingHardCopyCount !== null &&
+      Number.isFinite(Number(data.pendingHardCopyCount))
+        ? Math.max(0, Math.round(Number(data.pendingHardCopyCount)))
+        : undefined,
   };
 }
 
@@ -258,6 +275,12 @@ function mapSaleDoc(
         : null,
     metalPurity: (data.metalPurity as MetalPurity | null) ?? null,
     notes: String(data.notes ?? ''),
+    commitmentDate:
+      data.commitmentDate !== null && data.commitmentDate !== undefined
+        ? toEpochMs(data.commitmentDate)
+        : null,
+    commitmentNote: data.commitmentNote ? String(data.commitmentNote).trim() : '',
+    hardCopyAdded: Boolean(data.hardCopyAdded ?? false),
     createdAt: toEpochMs(data.createdAt),
   };
 }
@@ -275,6 +298,7 @@ function mapPaymentDoc(
     mode: (data.mode as PaymentMode) || 'Cash',
     linkedTxId: data.linkedTxId ? String(data.linkedTxId) : null,
     notes: String(data.notes ?? ''),
+    hardCopyAdded: Boolean(data.hardCopyAdded ?? false),
     createdAt: toEpochMs(data.createdAt),
   };
 }
@@ -418,6 +442,9 @@ export async function createCustomer(uid: string, input: CustomerInput): Promise
     metalsPurchased: [],
     hasOldExchange: false,
     billRefs: [],
+    nextCommitmentDate: null,
+    commitmentNote: '',
+    pendingHardCopyCount: 0,
     lastTransactionDate: now,
     createdAt: now,
   });
@@ -486,12 +513,15 @@ export async function syncCustomerDerivedMetadata(uid: string, customerId: strin
     sales,
     payments
   );
+  const perBillStatus = computePerBillLiveStatus(sales, payments);
 
   const metalSet = new Set<string>();
   const billRefSet = new Set<string>();
   let hasOldExchange = false;
   let maxDate = 0;
   let latestSale: SaleTransaction | null = null;
+  let earliestCommitmentSale: SaleTransaction | null = null;
+  let pendingHardCopyCount = 0;
 
   for (const s of sales) {
     for (const cat of summarizeSaleMetals(s)) {
@@ -500,12 +530,37 @@ export async function syncCustomerDerivedMetadata(uid: string, customerId: strin
     const refLabel = formatBillRef(s.billBookNo, s.billNo);
     if (refLabel) billRefSet.add(refLabel);
     if (s.oldExchangeAmount > 0) hasOldExchange = true;
+    if (!s.hardCopyAdded) pendingHardCopyCount += 1;
     if (s.date > maxDate) maxDate = s.date;
     if (!latestSale || s.date > latestSale.date || (s.date === latestSale.date && s.createdAt > latestSale.createdAt)) {
       latestSale = s;
     }
+    if (balanceDue > 0 && s.commitmentDate) {
+      const liveBaaki = perBillStatus.get(s.id)?.liveBaaki ?? 0;
+      if (
+        liveBaaki > 0 &&
+        (!earliestCommitmentSale ||
+          !earliestCommitmentSale.commitmentDate ||
+          s.commitmentDate < earliestCommitmentSale.commitmentDate)
+      ) {
+        earliestCommitmentSale = s;
+      }
+    }
+  }
+  if (balanceDue > 0 && !earliestCommitmentSale) {
+    for (const s of sales) {
+      if (
+        s.commitmentDate &&
+        (!earliestCommitmentSale ||
+          !earliestCommitmentSale.commitmentDate ||
+          s.commitmentDate < earliestCommitmentSale.commitmentDate)
+      ) {
+        earliestCommitmentSale = s;
+      }
+    }
   }
   for (const p of payments) {
+    if (!p.hardCopyAdded) pendingHardCopyCount += 1;
     if (p.date > maxDate) maxDate = p.date;
   }
 
@@ -521,6 +576,15 @@ export async function syncCustomerDerivedMetadata(uid: string, customerId: strin
       metalsPurchased: Array.from(metalSet),
       billRefs: Array.from(billRefSet),
       hasOldExchange,
+      nextCommitmentDate:
+        balanceDue > 0 && earliestCommitmentSale?.commitmentDate
+          ? Timestamp.fromMillis(earliestCommitmentSale.commitmentDate)
+          : null,
+      commitmentNote:
+        balanceDue > 0 && earliestCommitmentSale?.commitmentDate
+          ? earliestCommitmentSale.commitmentNote || ''
+          : '',
+      pendingHardCopyCount,
       lastTransactionDate: Timestamp.fromMillis(maxDate || fallbackCreated),
       latestItemSummary: latestSale
         ? `${latestSale.itemName} (${formatDateDDMMMYYYY(latestSale.date)})`
@@ -581,6 +645,13 @@ export async function addSaleTransaction(
   const billNo = input.billNo.trim();
   const billRefLabel = formatBillRef(billBookNo, billNo);
 
+  const commitmentDateMs =
+    input.commitmentDate && Number.isFinite(input.commitmentDate)
+      ? input.commitmentDate
+      : null;
+  const commitmentNote = commitmentDateMs ? (input.commitmentNote || '').trim().slice(0, 300) : '';
+  const hardCopyAdded = Boolean(input.hardCopyAdded ?? false);
+
   const txPayload = {
     type: 'SALE' as const,
     date: Timestamp.fromMillis(input.date),
@@ -599,6 +670,9 @@ export async function addSaleTransaction(
     weightGrams: input.weightGrams,
     metalPurity: input.metalPurity,
     notes: input.notes.trim(),
+    commitmentDate: commitmentDateMs ? Timestamp.fromMillis(commitmentDateMs) : null,
+    commitmentNote,
+    hardCopyAdded,
     createdAt: Timestamp.fromMillis(nowMs),
   };
 
@@ -618,6 +692,13 @@ export async function addSaleTransaction(
         ? cData.billRefs.map(String)
         : [];
       const prevLastDate = toEpochMs(cData.lastTransactionDate, 0);
+      const prevNextCommit =
+        cData.nextCommitmentDate !== null && cData.nextCommitmentDate !== undefined
+          ? toEpochMs(cData.nextCommitmentDate, 0)
+          : 0;
+      const prevPendingHardCopy = Number.isFinite(Number(cData.pendingHardCopyCount))
+        ? Math.max(0, Math.round(Number(cData.pendingHardCopyCount)))
+        : null;
 
       const nextBilled = roundMoney(prevBilled + totalAmount);
       const nextPaid = roundMoney(prevPaid + initialPaid + oldExchangeAmount);
@@ -638,6 +719,21 @@ export async function addSaleTransaction(
         lastTransactionDate: Timestamp.fromMillis(Math.max(prevLastDate, input.date)),
       };
 
+      if (prevPendingHardCopy !== null) {
+        updateData.pendingHardCopyCount = prevPendingHardCopy + (hardCopyAdded ? 0 : 1);
+      }
+
+      if (nextBalance <= 0) {
+        updateData.nextCommitmentDate = null;
+        updateData.commitmentNote = '';
+      } else if (
+        commitmentDateMs &&
+        (!prevNextCommit || commitmentDateMs < prevNextCommit)
+      ) {
+        updateData.nextCommitmentDate = Timestamp.fromMillis(commitmentDateMs);
+        updateData.commitmentNote = commitmentNote;
+      }
+
       if (input.date >= prevLastDate || !cData.latestItemSummary) {
         updateData.latestItemSummary = itemSummary;
       }
@@ -657,6 +753,13 @@ export async function addSaleTransaction(
       lastTransactionDate: Timestamp.fromMillis(input.date),
       latestItemSummary: itemSummary,
     };
+    if (!hardCopyAdded) {
+      updatePayload.pendingHardCopyCount = increment(1);
+    }
+    if (commitmentDateMs && balanceAtPurchase > 0) {
+      updatePayload.nextCommitmentDate = Timestamp.fromMillis(commitmentDateMs);
+      updatePayload.commitmentNote = commitmentNote;
+    }
     if (saleMetals.length > 0) {
       updatePayload.metalsPurchased = arrayUnion(...saleMetals);
     }
@@ -739,7 +842,12 @@ export async function updateSaleTransaction(
     );
     const nextBalance = roundMoney(nextBilled - nextPaid);
 
-    tx.update(txRef, {
+    const commitmentDateMs =
+      input.commitmentDate && Number.isFinite(input.commitmentDate)
+        ? input.commitmentDate
+        : null;
+    const commitmentNote = commitmentDateMs ? (input.commitmentNote || '').trim().slice(0, 300) : '';
+    const txUpdatePayload: Record<string, unknown> = {
       date: Timestamp.fromMillis(input.date),
       billBookNo,
       billNo,
@@ -756,7 +864,13 @@ export async function updateSaleTransaction(
       weightGrams: input.weightGrams,
       metalPurity: input.metalPurity,
       notes: input.notes.trim(),
-    });
+      commitmentDate: commitmentDateMs ? Timestamp.fromMillis(commitmentDateMs) : null,
+      commitmentNote,
+    };
+    if (input.hardCopyAdded !== undefined) {
+      txUpdatePayload.hardCopyAdded = Boolean(input.hardCopyAdded);
+    }
+    tx.update(txRef, txUpdatePayload);
 
     tx.update(cRef, {
       totalBilled: nextBilled,
@@ -819,12 +933,15 @@ export async function addJamaPayment(
   const amount = roundMoney(input.amount);
   const nowMs = Date.now();
 
+  const hardCopyAdded = Boolean(input.hardCopyAdded ?? false);
+
   const payPayload = {
     date: Timestamp.fromMillis(input.date),
     amount,
     mode: input.mode,
     linkedTxId: input.linkedTxId,
     notes: input.notes.trim(),
+    hardCopyAdded,
     createdAt: Timestamp.fromMillis(nowMs),
   };
 
@@ -838,26 +955,42 @@ export async function addJamaPayment(
       const prevBilled = roundMoney(Number(cData.totalBilled ?? 0));
       const prevPaid = roundMoney(Number(cData.totalPaid ?? 0));
       const prevLastDate = toEpochMs(cData.lastTransactionDate, 0);
+      const prevPendingHardCopy = Number.isFinite(Number(cData.pendingHardCopyCount))
+        ? Math.max(0, Math.round(Number(cData.pendingHardCopyCount)))
+        : null;
 
       const nextPaid = roundMoney(prevPaid + amount);
       const nextBalance = roundMoney(prevBilled - nextPaid);
 
-      tx.set(payRef, payPayload);
-      tx.update(cRef, {
+      const updateData: Record<string, unknown> = {
         totalPaid: nextPaid,
         balanceDue: nextBalance,
         lastTransactionDate: Timestamp.fromMillis(Math.max(prevLastDate, input.date)),
-      });
+      };
+      if (prevPendingHardCopy !== null) {
+        updateData.pendingHardCopyCount = prevPendingHardCopy + (hardCopyAdded ? 0 : 1);
+      }
+      if (nextBalance <= 0) {
+        updateData.nextCommitmentDate = null;
+        updateData.commitmentNote = '';
+      }
+
+      tx.set(payRef, payPayload);
+      tx.update(cRef, updateData);
     });
   } catch (err) {
     if (!isOfflineTransactionError(err)) throw err;
     const batch = writeBatch(db);
     batch.set(payRef, payPayload);
-    batch.update(cRef, {
+    const updatePayload: Record<string, unknown> = {
       totalPaid: increment(amount),
       balanceDue: increment(-amount),
       lastTransactionDate: Timestamp.fromMillis(input.date),
-    });
+    };
+    if (!hardCopyAdded) {
+      updatePayload.pendingHardCopyCount = increment(1);
+    }
+    batch.update(cRef, updatePayload);
     await batch.commit();
   }
 
@@ -887,13 +1020,17 @@ export async function updateJamaPayment(
     const nextPaid = roundMoney(prevPaid + (amount - oldAmount));
     const nextBalance = roundMoney(prevBilled - nextPaid);
 
-    tx.update(payRef, {
+    const payUpdate: Record<string, unknown> = {
       date: Timestamp.fromMillis(input.date),
       amount,
       mode: input.mode,
       linkedTxId: input.linkedTxId,
       notes: input.notes.trim(),
-    });
+    };
+    if (input.hardCopyAdded !== undefined) {
+      payUpdate.hardCopyAdded = Boolean(input.hardCopyAdded);
+    }
+    tx.update(payRef, payUpdate);
     tx.update(cRef, {
       totalPaid: nextPaid,
       balanceDue: nextBalance,
@@ -932,6 +1069,96 @@ export async function deleteJamaPayment(
   });
 
   await syncCustomerDerivedMetadata(uid, customerId);
+}
+
+export async function setSaleHardCopyAdded(
+  uid: string,
+  customerId: string,
+  txId: string,
+  added: boolean
+): Promise<void> {
+  await updateDoc(transactionDocRef(uid, customerId, txId), {
+    hardCopyAdded: added,
+  });
+  await syncCustomerDerivedMetadata(uid, customerId);
+}
+
+export async function setPaymentHardCopyAdded(
+  uid: string,
+  customerId: string,
+  paymentId: string,
+  added: boolean
+): Promise<void> {
+  await updateDoc(paymentDocRef(uid, customerId, paymentId), {
+    hardCopyAdded: added,
+  });
+  await syncCustomerDerivedMetadata(uid, customerId);
+}
+
+export async function fetchPendingHardCopyEntries(
+  uid: string,
+  customers: Customer[]
+): Promise<PendingHardCopyEntry[]> {
+  const candidates = customers.filter(
+    (c) => c.pendingHardCopyCount === undefined || c.pendingHardCopyCount > 0
+  );
+  const entries: PendingHardCopyEntry[] = [];
+
+  await Promise.all(
+    candidates.map(async (customer) => {
+      const [txSnap, paySnap] = await Promise.all([
+        getDocs(transactionsCollectionRef(uid, customer.id)),
+        getDocs(paymentsCollectionRef(uid, customer.id)),
+      ]);
+      const sales = txSnap.docs.map((d) => mapSaleDoc(d.id, customer.id, d.data()));
+      const pays = paySnap.docs.map((d) => mapPaymentDoc(d.id, customer.id, d.data()));
+
+      for (const s of sales) {
+        if (!s.hardCopyAdded) {
+          const refLabel = formatBillRef(s.billBookNo, s.billNo);
+          entries.push({
+            id: s.id,
+            kind: 'BILL',
+            customerId: customer.id,
+            customerName: customer.name,
+            village: customer.village,
+            date: s.date,
+            amount: s.totalAmount,
+            title: s.itemName,
+            subtitle: [refLabel, 'Saman Bill'].filter(Boolean).join(' • '),
+          });
+        }
+      }
+      for (const p of pays) {
+        if (!p.hardCopyAdded) {
+          entries.push({
+            id: p.id,
+            kind: 'JAMA',
+            customerId: customer.id,
+            customerName: customer.name,
+            village: customer.village,
+            date: p.date,
+            amount: p.amount,
+            title: `${p.mode} Jama`,
+            subtitle: p.notes || 'Installment Jama',
+          });
+        }
+      }
+
+      // Opportunistically persist derived count for legacy docs missing the field
+      const computedPending =
+        sales.filter((s) => !s.hardCopyAdded).length +
+        pays.filter((p) => !p.hardCopyAdded).length;
+      if (customer.pendingHardCopyCount === undefined || customer.pendingHardCopyCount !== computedPending) {
+        void updateDoc(customerDocRef(uid, customer.id), {
+          pendingHardCopyCount: computedPending,
+        }).catch(() => {});
+      }
+    })
+  );
+
+  entries.sort((a, b) => b.date - a.date);
+  return entries;
 }
 
 export async function fetchAllLedgerDataForBackup(uid: string): Promise<{

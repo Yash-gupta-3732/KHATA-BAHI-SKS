@@ -10,11 +10,12 @@ interface DateFieldProps {
   label: string;
   valueMs: number;
   onChangeMs: (ms: number) => void;
+  maxDateYears?: number;
 }
 
-export function DateField({ label, valueMs, onChangeMs }: DateFieldProps) {
+export function DateField({ label, valueMs, onChangeMs, maxDateYears = 1 }: DateFieldProps) {
   const [showPicker, setShowPicker] = useState(false);
-  const [maxDate] = useState(() => new Date(Date.now() + 365 * 86_400_000));
+  const [maxDate] = useState(() => new Date(Date.now() + maxDateYears * 365 * 86_400_000));
 
   const handleNativeChange = (event: DateTimePickerEvent, selectedDate?: Date) => {
     if (Platform.OS === 'android') {

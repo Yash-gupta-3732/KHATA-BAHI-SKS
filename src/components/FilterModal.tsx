@@ -32,6 +32,8 @@ const STATUS_OPTIONS: { value: KhataStatusFilter; label: string }[] = [
   { value: 'ALL', label: 'All' },
   { value: 'BAAKI_PENDING', label: 'Baaki Pending (> ₹0)' },
   { value: 'SETTLED', label: 'Settled (₹0)' },
+  { value: 'COMMITMENT_DUE', label: 'Commitment Due (≤7 Din / Overdue)' },
+  { value: 'HARD_COPY_PENDING', label: 'Hard Copy Pending' },
 ];
 
 const METAL_OPTIONS: { value: KhataMetalFilter; label: string }[] = [

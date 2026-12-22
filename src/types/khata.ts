@@ -77,6 +77,9 @@ export interface Customer {
   createdAt: number; // epoch ms
   latestItemSummary?: string; // e.g., "Mangalsutra (14 Dec 2026)"
   billRefs?: string[]; // e.g., ["Book 1 / #102"] for fast search by bill register
+  nextCommitmentDate?: number | null; // Earliest unpaid bill commitment date (null when settled)
+  commitmentNote?: string;
+  pendingHardCopyCount?: number; // Undefined for legacy docs until first sync
 }
 
 export interface SaleLineItem {
@@ -106,6 +109,9 @@ export interface SaleTransaction {
   weightGrams: number | null;
   metalPurity: MetalPurity | null;
   notes: string;
+  commitmentDate?: number | null;
+  commitmentNote?: string;
+  hardCopyAdded?: boolean;
   createdAt: number; // epoch ms
 }
 
@@ -117,10 +123,28 @@ export interface JamaPayment {
   mode: PaymentMode;
   linkedTxId: string | null;
   notes: string;
+  hardCopyAdded?: boolean;
   createdAt: number; // epoch ms
 }
 
-export type KhataStatusFilter = 'ALL' | 'BAAKI_PENDING' | 'SETTLED';
+export interface PendingHardCopyEntry {
+  id: string;
+  kind: 'BILL' | 'JAMA';
+  customerId: string;
+  customerName: string;
+  village: string;
+  date: number;
+  amount: number;
+  title: string;
+  subtitle: string;
+}
+
+export type KhataStatusFilter =
+  | 'ALL'
+  | 'BAAKI_PENDING'
+  | 'SETTLED'
+  | 'COMMITMENT_DUE'
+  | 'HARD_COPY_PENDING';
 export type KhataMetalFilter = 'ALL' | 'Gold' | 'Silver' | 'Old Exchange';
 export type KhataDateRangeFilter = 'ALL_TIME' | 'TODAY' | 'THIS_MONTH' | 'LAST_3_MONTHS' | 'CUSTOM';
 export type KhataSortOption = 'HIGHEST_BAAKI' | 'RECENT_ACTIVITY' | 'NAME_AZ' | 'VILLAGE';
