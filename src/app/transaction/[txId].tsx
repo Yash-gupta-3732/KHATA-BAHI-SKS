@@ -282,8 +282,27 @@ export default function BillDetailScreen() {
             </View>
           ))}
 
+          {(sale.discountAmount ?? 0) > 0 && (
+            <>
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Saman Subtotal</Text>
+                <Text style={styles.infoVal}>
+                  {formatINR(sale.subtotalAmount ?? sale.totalAmount + (sale.discountAmount ?? 0))}
+                </Text>
+              </View>
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Discount (Chhoot)</Text>
+                <Text style={[styles.infoVal, styles.greenText]}>
+                  -{formatINR(sale.discountAmount ?? 0)}
+                </Text>
+              </View>
+            </>
+          )}
+
           <View style={styles.totalFooter}>
-            <Text style={styles.totalFooterLabel}>Kul Saman Total</Text>
+            <Text style={styles.totalFooterLabel}>
+              {(sale.discountAmount ?? 0) > 0 ? 'Final Bill Total' : 'Kul Saman Total'}
+            </Text>
             <Text style={styles.totalFooterVal}>{formatINR(sale.totalAmount)}</Text>
           </View>
         </View>

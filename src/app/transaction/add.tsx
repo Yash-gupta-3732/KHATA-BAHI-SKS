@@ -62,6 +62,7 @@ export default function AddOrEditSaleScreen() {
   const [billBookNo, setBillBookNo] = useState('');
   const [billNo, setBillNo] = useState('');
   const [rows, setRows] = useState<LineItemDraft[]>(() => [makeEmptyRow()]);
+  const [discountText, setDiscountText] = useState('');
   const [initialPaidText, setInitialPaidText] = useState('');
 
   // Collapsible Old Exchange & Notes (Optional)
@@ -100,6 +101,9 @@ export default function AddOrEditSaleScreen() {
             }))
           );
 
+          setDiscountText(
+            found.discountAmount && found.discountAmount > 0 ? String(found.discountAmount) : ''
+          );
           setInitialPaidText(found.initialPaid > 0 ? String(found.initialPaid) : '');
           setOldExchangeAmountText(
             found.oldExchangeAmount > 0 ? String(found.oldExchangeAmount) : ''
@@ -132,9 +136,11 @@ export default function AddOrEditSaleScreen() {
     setRows((prev) => (prev.length <= 1 ? prev : prev.filter((r) => r.key !== key)));
   };
 
-  const grossAmount = roundMoney(
+  const itemsSubtotal = roundMoney(
     rows.reduce((sum, r) => sum + parsePositiveNumber(r.priceText), 0)
   );
+  const discountAmount = roundMoney(parsePositiveNumber(discountText));
+  const grossAmount = roundMoney(Math.max(0, itemsSubtotal - discountAmount));
   const oldExchangeAmount = parsePositiveNumber(oldExchangeAmountText);
   const netPayable = Math.max(0, grossAmount - oldExchangeAmount);
   const initialPaid = parsePositiveNumber(initialPaidText);
@@ -168,14 +174,21 @@ export default function AddOrEditSaleScreen() {
       });
     }
 
-    if (grossAmount <= 0) {
+    if (itemsSubtotal <= 0) {
       showAlert('Zaroori', 'Kam se kam ek saman aur uski price daalein.');
+      return;
+    }
+    if (discountAmount > itemsSubtotal) {
+      showAlert(
+        'Check Discount',
+        'Discount amount saman ke total price se zyada nahi ho sakta.'
+      );
       return;
     }
     if (oldExchangeAmount > grossAmount) {
       showAlert(
         'Check Exchange',
-        'Old Gold/Silver exchange amount Total Bill se zyada nahi ho sakta.'
+        'Old Gold/Silver exchange amount Discount ke baad wale Total Bill se zyada nahi ho sakta.'
       );
       return;
     }
@@ -192,6 +205,8 @@ export default function AddOrEditSaleScreen() {
         billNo: billNo.trim(),
         itemName: derivedItemName,
         items: cleanedItems,
+        subtotalAmount: itemsSubtotal,
+        discountAmount,
         totalAmount: grossAmount,
         oldExchangeAmount,
         oldExchangeDetails: oldExchangeDetails.trim(),
@@ -387,23 +402,52 @@ export default function AddOrEditSaleScreen() {
 
         {/* Payment & Auto Total Summary */}
         <View style={styles.card}>
-          <Text style={styles.label}>Kitna Jama Hua (Cash / UPI at Purchase ₹)</Text>
-          <TextInput
-            value={initialPaidText}
-            onChangeText={setInitialPaidText}
-            keyboardType="decimal-pad"
-            placeholder="0"
-            placeholderTextColor={Palette.textMuted}
-            style={styles.amountInput}
-          />
+          <View style={styles.amountGrid}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>Discount (₹ Optional)</Text>
+              <TextInput
+                value={discountText}
+                onChangeText={setDiscountText}
+                keyboardType="decimal-pad"
+                placeholder="0"
+                placeholderTextColor={Palette.textMuted}
+                style={styles.amountInput}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>Jama at Purchase (₹)</Text>
+              <TextInput
+                value={initialPaidText}
+                onChangeText={setInitialPaidText}
+                keyboardType="decimal-pad"
+                placeholder="0"
+                placeholderTextColor={Palette.textMuted}
+                style={styles.amountInput}
+              />
+            </View>
+          </View>
 
           <View style={styles.previewBox}>
             <View style={styles.previewRow}>
               <Text style={styles.previewLabel}>
-                Total Bill ({rows.length} {rows.length === 1 ? 'Item' : 'Items'})
+                Saman Total ({rows.length} {rows.length === 1 ? 'Item' : 'Items'})
               </Text>
-              <Text style={styles.previewNet}>{formatINR(grossAmount)}</Text>
+              <Text style={styles.previewNet}>{formatINR(itemsSubtotal)}</Text>
             </View>
+            {discountAmount > 0 && (
+              <View style={styles.previewRow}>
+                <Text style={styles.previewLabel}>Discount (Chhoot)</Text>
+                <Text style={[styles.previewNet, styles.greenText]}>
+                  -{formatINR(discountAmount)}
+                </Text>
+              </View>
+            )}
+            {discountAmount > 0 && (
+              <View style={styles.previewRow}>
+                <Text style={styles.previewLabel}>Total Bill (After Discount)</Text>
+                <Text style={styles.previewNet}>{formatINR(grossAmount)}</Text>
+              </View>
+            )}
             {oldExchangeAmount > 0 && (
               <View style={styles.previewRow}>
                 <Text style={styles.previewLabel}>

@@ -95,7 +95,9 @@ export interface SaleTransaction {
   billNo: string;
   itemName: string;
   items?: SaleLineItem[];
-  totalAmount: number;
+  subtotalAmount?: number; // Sum of item prices before discount
+  discountAmount?: number; // Optional discount deducted from bill total
+  totalAmount: number; // Final bill amount after discount (before exchange/jama)
   oldExchangeAmount: number;
   oldExchangeDetails: string;
   netPayable: number;

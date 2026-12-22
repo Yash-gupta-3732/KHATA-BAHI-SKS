@@ -61,6 +61,8 @@ export interface SaleInput {
   billNo: string;
   itemName: string;
   items?: SaleLineItem[];
+  subtotalAmount?: number;
+  discountAmount?: number;
   totalAmount: number;
   oldExchangeAmount: number;
   oldExchangeDetails: string;
@@ -204,6 +206,12 @@ function mapSaleDoc(
   data: Record<string, unknown>
 ): SaleTransaction {
   const totalAmount = roundMoney(Number(data.totalAmount ?? 0));
+  const discountAmount = roundMoney(Math.max(0, Number(data.discountAmount ?? 0)));
+  const subtotalAmount = roundMoney(
+    data.subtotalAmount !== undefined
+      ? Number(data.subtotalAmount)
+      : totalAmount + discountAmount
+  );
   const oldExchangeAmount = roundMoney(Number(data.oldExchangeAmount ?? 0));
   const netPayable = roundMoney(
     data.netPayable !== undefined ? Number(data.netPayable) : Math.max(0, totalAmount - oldExchangeAmount)
@@ -232,6 +240,8 @@ function mapSaleDoc(
     billNo: String(data.billNo ?? ''),
     itemName: String(data.itemName ?? ''),
     items,
+    subtotalAmount,
+    discountAmount,
     totalAmount,
     oldExchangeAmount,
     oldExchangeDetails: String(data.oldExchangeDetails ?? ''),
@@ -528,7 +538,11 @@ export async function addSaleTransaction(
   const txRef = doc(transactionsCollectionRef(uid, customerId));
   const cRef = customerDocRef(uid, customerId);
 
+  const discountAmount = roundMoney(Math.max(0, input.discountAmount ?? 0));
   const totalAmount = roundMoney(input.totalAmount);
+  const subtotalAmount = roundMoney(
+    input.subtotalAmount !== undefined ? input.subtotalAmount : totalAmount + discountAmount
+  );
   const oldExchangeAmount = roundMoney(input.oldExchangeAmount);
   const netPayable = roundMoney(Math.max(0, totalAmount - oldExchangeAmount));
   const initialPaid = roundMoney(input.initialPaid);
@@ -574,6 +588,8 @@ export async function addSaleTransaction(
     billNo,
     itemName: derivedItemName,
     items: normalizedItems,
+    subtotalAmount,
+    discountAmount,
     totalAmount,
     oldExchangeAmount,
     oldExchangeDetails: input.oldExchangeDetails.trim(),
@@ -667,7 +683,11 @@ export async function updateSaleTransaction(
   const txRef = transactionDocRef(uid, customerId, txId);
   const cRef = customerDocRef(uid, customerId);
 
+  const discountAmount = roundMoney(Math.max(0, input.discountAmount ?? 0));
   const totalAmount = roundMoney(input.totalAmount);
+  const subtotalAmount = roundMoney(
+    input.subtotalAmount !== undefined ? input.subtotalAmount : totalAmount + discountAmount
+  );
   const oldExchangeAmount = roundMoney(input.oldExchangeAmount);
   const netPayable = roundMoney(Math.max(0, totalAmount - oldExchangeAmount));
   const initialPaid = roundMoney(input.initialPaid);
@@ -725,6 +745,8 @@ export async function updateSaleTransaction(
       billNo,
       itemName: derivedItemName,
       items: normalizedItems,
+      subtotalAmount,
+      discountAmount,
       totalAmount,
       oldExchangeAmount,
       oldExchangeDetails: input.oldExchangeDetails.trim(),

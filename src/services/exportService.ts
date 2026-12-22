@@ -222,6 +222,7 @@ export async function exportFullLedgerCsvBackup(
     'Weight (g)',
     'Purity',
     'Gross Amount (INR)',
+    'Discount (INR)',
     'Old Exchange (INR)',
     'Net Bill (INR)',
     'Paid / Jama (INR)',
@@ -258,7 +259,8 @@ export async function exportFullLedgerCsvBackup(
         itemizedText,
         tx.weightGrams,
         tx.metalPurity || '',
-        tx.totalAmount,
+        tx.subtotalAmount ?? tx.totalAmount,
+        tx.discountAmount ?? 0,
         tx.oldExchangeAmount,
         tx.netPayable,
         tx.initialPaid,
@@ -283,6 +285,7 @@ export async function exportFullLedgerCsvBackup(
         '',
         '',
         pay.mode,
+        '',
         '',
         '',
         '',
@@ -336,6 +339,9 @@ export async function generateAndShareCustomerPdf(
           if (lineItems.length === 1) {
             if (s.metalPurity) metaParts.push(escapeHtml(s.metalPurity));
             if (s.weightGrams) metaParts.push(`${s.weightGrams}g`);
+          }
+          if (s.discountAmount && s.discountAmount > 0) {
+            metaParts.push(`Discount: -${formatINR(s.discountAmount)}`);
           }
           if (s.oldExchangeDetails) {
             metaParts.push(`Exch: ${escapeHtml(s.oldExchangeDetails)}`);

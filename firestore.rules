@@ -50,6 +50,8 @@ service cloud.firestore {
             && (!('billBookNo' in request.resource.data) || isBoundedString(request.resource.data.billBookNo, 60))
             && (!('billNo' in request.resource.data) || isBoundedString(request.resource.data.billNo, 60))
             && (!('items' in request.resource.data) || (request.resource.data.items is list && request.resource.data.items.size() <= 100))
+            && (!('subtotalAmount' in request.resource.data) || isNonNegNumber(request.resource.data.subtotalAmount))
+            && (!('discountAmount' in request.resource.data) || isNonNegNumber(request.resource.data.discountAmount))
             && isNonNegNumber(request.resource.data.totalAmount)
             && (!('oldExchangeAmount' in request.resource.data) || isNonNegNumber(request.resource.data.oldExchangeAmount))
             && (!('initialPaid' in request.resource.data) || isNonNegNumber(request.resource.data.initialPaid))

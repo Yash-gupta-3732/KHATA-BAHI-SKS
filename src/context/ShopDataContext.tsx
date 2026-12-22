@@ -624,6 +624,9 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
           billNo: input.billNo.trim(),
           itemName: input.itemName.trim(),
           items: input.items,
+          subtotalAmount:
+            input.subtotalAmount ?? input.totalAmount + (input.discountAmount ?? 0),
+          discountAmount: input.discountAmount ?? 0,
           totalAmount: input.totalAmount,
           oldExchangeAmount: input.oldExchangeAmount,
           oldExchangeDetails: input.oldExchangeDetails.trim(),
@@ -668,6 +671,9 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
                   billNo: input.billNo.trim(),
                   itemName: input.itemName.trim(),
                   items: input.items,
+                  subtotalAmount:
+                    input.subtotalAmount ?? input.totalAmount + (input.discountAmount ?? 0),
+                  discountAmount: input.discountAmount ?? 0,
                   totalAmount: input.totalAmount,
                   oldExchangeAmount: input.oldExchangeAmount,
                   oldExchangeDetails: input.oldExchangeDetails.trim(),

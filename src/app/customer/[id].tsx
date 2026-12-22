@@ -460,7 +460,10 @@ export default function CustomerDetailScreen() {
                     </View>
                   )}
 
-                  {(tx.metalPurity || tx.weightGrams || tx.oldExchangeAmount > 0) && (
+                  {(tx.metalPurity ||
+                    tx.weightGrams ||
+                    (tx.discountAmount ?? 0) > 0 ||
+                    tx.oldExchangeAmount > 0) && (
                     <View style={styles.badgesWrap}>
                       {tx.metalPurity && billItems.length === 1 && (
                         <View style={styles.goldTag}>
@@ -470,6 +473,13 @@ export default function CustomerDetailScreen() {
                       {tx.weightGrams !== null && (
                         <View style={styles.neutralTag}>
                           <Text style={styles.neutralTagText}>{tx.weightGrams} g</Text>
+                        </View>
+                      )}
+                      {(tx.discountAmount ?? 0) > 0 && (
+                        <View style={styles.discountTag}>
+                          <Text style={styles.discountTagText}>
+                            Disc: -{formatINR(tx.discountAmount ?? 0)}
+                          </Text>
                         </View>
                       )}
                       {tx.oldExchangeAmount > 0 && (
@@ -935,6 +945,17 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: Palette.maroon,
+  },
+  discountTag: {
+    backgroundColor: Palette.jamaGreenTint,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  discountTagText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.jamaGreen,
   },
   noteLine: {
     fontSize: 12,
