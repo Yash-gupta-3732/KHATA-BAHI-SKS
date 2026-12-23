@@ -17,11 +17,14 @@ import { useShopData } from '@/context/ShopDataContext';
 import { RELATION_TYPE_OPTIONS, RelationType } from '@/types/khata';
 import { confirmAction, showAlert } from '@/utils/dialogs';
 import {
+  formatAadhaarGrouped,
   formatCustomerRelation,
   formatINR,
+  isValidAadhaarOptional,
   isValidIndianPhone,
   normalizeVillage,
   resolveRelationType,
+  sanitizeAadhaar,
   sanitizeIndianPhone,
   stripRelationPrefix,
 } from '@/utils/format';
@@ -72,6 +75,7 @@ export default function AddOrEditCustomerScreen() {
     paraMohalla?: string;
     landmark?: string;
     phone?: string;
+    aadhaarNo?: string;
   }>({});
   const [saving, setSaving] = useState(false);
 
@@ -84,6 +88,7 @@ export default function AddOrEditCustomerScreen() {
   const paraMohalla = draft.paraMohalla ?? existing?.paraMohalla ?? '';
   const landmark = draft.landmark ?? existing?.landmark ?? '';
   const phone = draft.phone ?? existing?.phone ?? '';
+  const aadhaarNo = draft.aadhaarNo ?? existing?.aadhaarNo ?? '';
 
   // Detect existing customers with matching name or phone to prevent duplicate khatas
   const matchingExisting = useMemo(() => {
@@ -133,6 +138,7 @@ export default function AddOrEditCustomerScreen() {
         paraMohalla: paraMohalla.trim(),
         landmark: landmark.trim(),
         phone: cleanPhone,
+        aadhaarNo: sanitizeAadhaar(aadhaarNo),
       };
       if (existing) {
         await editCustomer(existing.id, payload);
@@ -160,6 +166,10 @@ export default function AddOrEditCustomerScreen() {
     const cleanPhone = sanitizeIndianPhone(phone);
     if (phone.trim() && !isValidIndianPhone(cleanPhone)) {
       showAlert('Galat Phone', 'Kripya sahi 10-digit Indian mobile number daalein ya khaali chhodein.');
+      return;
+    }
+    if (!isValidAadhaarOptional(aadhaarNo)) {
+      showAlert('Galat Aadhaar', 'Aadhaar number 12 digits ka hona chahiye ya khaali chhodein.');
       return;
     }
 
@@ -376,6 +386,19 @@ export default function AddOrEditCustomerScreen() {
               style={styles.phoneInput}
             />
           </View>
+
+          <Text style={styles.label}>Aadhaar Number (Optional — 12 digits)</Text>
+          <TextInput
+            value={formatAadhaarGrouped(aadhaarNo)}
+            onChangeText={(t) =>
+              setDraft((d) => ({ ...d, aadhaarNo: sanitizeAadhaar(t) }))
+            }
+            placeholder="XXXX XXXX XXXX"
+            placeholderTextColor={Palette.textMuted}
+            keyboardType="number-pad"
+            maxLength={14}
+            style={styles.input}
+          />
         </View>
 
         <Pressable

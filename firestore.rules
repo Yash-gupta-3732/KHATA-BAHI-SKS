@@ -43,6 +43,7 @@ service cloud.firestore {
           && (!('paraMohalla' in request.resource.data) || isBoundedString(request.resource.data.paraMohalla, 140))
           && (!('landmark' in request.resource.data) || isBoundedString(request.resource.data.landmark, 240))
           && (!('phone' in request.resource.data) || isBoundedString(request.resource.data.phone, 20))
+          && (!('aadhaarNo' in request.resource.data) || isBoundedString(request.resource.data.aadhaarNo, 14))
           && (!('totalBilled' in request.resource.data) || isNonNegNumber(request.resource.data.totalBilled))
           && (!('totalPaid' in request.resource.data) || isNonNegNumber(request.resource.data.totalPaid))
           && (!('nextCommitmentDate' in request.resource.data) || isOptionalDate(request.resource.data.nextCommitmentDate))
@@ -90,6 +91,7 @@ service cloud.firestore {
           && (!('paraMohalla' in request.resource.data) || isBoundedString(request.resource.data.paraMohalla, 140))
           && (!('landmark' in request.resource.data) || isBoundedString(request.resource.data.landmark, 240))
           && (!('phone' in request.resource.data) || isBoundedString(request.resource.data.phone, 20))
+          && (!('aadhaarNo' in request.resource.data) || isBoundedString(request.resource.data.aadhaarNo, 14))
           && (!('packetNo' in request.resource.data) || isBoundedString(request.resource.data.packetNo, 60))
           && isBoundedString(request.resource.data.itemName, 200)
           && request.resource.data.itemName.size() > 0

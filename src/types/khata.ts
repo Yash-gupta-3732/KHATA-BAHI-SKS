@@ -68,6 +68,7 @@ export interface Customer {
   paraMohalla?: string;
   landmark?: string;
   phone: string;
+  aadhaarNo?: string;
   totalBilled: number;
   totalPaid: number;
   balanceDue: number;
@@ -184,6 +185,7 @@ export interface GirviEntry {
   paraMohalla?: string;
   landmark?: string;
   phone: string;
+  aadhaarNo?: string;
   packetNo?: string;
   itemName: string;
   metal: GirviMetal;

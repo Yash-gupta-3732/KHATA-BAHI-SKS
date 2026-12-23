@@ -20,11 +20,13 @@ import { generateAndShareGirviPdf } from '@/services/exportService';
 import { PaymentMode } from '@/types/khata';
 import { confirmAction, showAlert } from '@/utils/dialogs';
 import {
+  formatAadhaarGrouped,
   formatCustomerRelation,
   formatDateDDMMMYYYY,
   formatINR,
   getCommitmentStatus,
   isValidIndianPhone,
+  maskAadhaar,
   parsePositiveNumber,
 } from '@/utils/format';
 import { calculateGirviInterest } from '@/utils/girvi';
@@ -50,6 +52,7 @@ export default function GirviDetailScreen() {
   );
 
   const [generatingPdf, setGeneratingPdf] = useState(false);
+  const [showAadhaar, setShowAadhaar] = useState(false);
   const [anchorNowMs] = useState(() => Date.now());
   const [releaseModalVisible, setReleaseModalVisible] = useState(false);
   const [releaseDateMs, setReleaseDateMs] = useState(() => Date.now());
@@ -261,6 +264,22 @@ export default function GirviDetailScreen() {
               </Text>
               {entry.landmark ? (
                 <Text style={styles.subText}>Ghar ke paas: {entry.landmark}</Text>
+              ) : null}
+              {entry.aadhaarNo ? (
+                <Pressable
+                  onPress={() => setShowAadhaar((v) => !v)}
+                  style={styles.aadhaarRow}
+                  hitSlop={6}>
+                  <Ionicons name="card-outline" size={13} color={Palette.maroon} />
+                  <Text style={styles.aadhaarText}>
+                    Aadhaar: {showAadhaar ? formatAadhaarGrouped(entry.aadhaarNo) : maskAadhaar(entry.aadhaarNo)}
+                  </Text>
+                  <Ionicons
+                    name={showAadhaar ? 'eye-off-outline' : 'eye-outline'}
+                    size={13}
+                    color={Palette.textSecondary}
+                  />
+                </Pressable>
               ) : null}
             </View>
             <View style={styles.contactBtns}>
@@ -980,5 +999,17 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
     color: Palette.white,
+  },
+  aadhaarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 4,
+    alignSelf: 'flex-start',
+  },
+  aadhaarText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Palette.textSecondary,
   },
 });

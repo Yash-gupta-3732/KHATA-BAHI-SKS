@@ -17,12 +17,14 @@ import { generateAndShareCustomerPdf } from '@/services/exportService';
 import { Customer, JamaPayment, SaleTransaction } from '@/types/khata';
 import { confirmAction, showAlert } from '@/utils/dialogs';
 import {
+  formatAadhaarGrouped,
   formatBillRef,
   formatCustomerRelation,
   formatDateDDMMMYYYY,
   formatINR,
   getCommitmentStatus,
   isValidIndianPhone,
+  maskAadhaar,
 } from '@/utils/format';
 import {
   buildUnifiedJamaTimeline,
@@ -54,6 +56,7 @@ export default function CustomerDetailScreen() {
   const [ledgerLoaded, setLedgerLoaded] = useState(false);
   const [activeTab, setActiveTab] = useState<'bills' | 'jama'>('bills');
   const [generatingPdf, setGeneratingPdf] = useState(false);
+  const [showAadhaar, setShowAadhaar] = useState(false);
   const reconciledKeyRef = useRef<string>('');
 
   useEffect(() => {
@@ -277,6 +280,22 @@ export default function CustomerDetailScreen() {
                 <Text style={styles.fatherText}>
                   Ghar ke paas: {customer.landmark}
                 </Text>
+              ) : null}
+              {customer.aadhaarNo ? (
+                <Pressable
+                  onPress={() => setShowAadhaar((v) => !v)}
+                  style={styles.aadhaarRow}
+                  hitSlop={6}>
+                  <Ionicons name="card-outline" size={13} color={Palette.maroon} />
+                  <Text style={styles.aadhaarText}>
+                    Aadhaar: {showAadhaar ? formatAadhaarGrouped(customer.aadhaarNo) : maskAadhaar(customer.aadhaarNo)}
+                  </Text>
+                  <Ionicons
+                    name={showAadhaar ? 'eye-off-outline' : 'eye-outline'}
+                    size={13}
+                    color={Palette.textSecondary}
+                  />
+                </Pressable>
               ) : null}
               {headerCommitment && customer.nextCommitmentDate ? (
                 <View
@@ -1263,5 +1282,17 @@ const styles = StyleSheet.create({
   billCommitText: {
     fontSize: 10.5,
     fontWeight: '700',
+  },
+  aadhaarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 4,
+    alignSelf: 'flex-start',
+  },
+  aadhaarText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Palette.textSecondary,
   },
 });

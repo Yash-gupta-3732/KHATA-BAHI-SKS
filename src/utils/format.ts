@@ -131,6 +131,27 @@ export function isValidIndianPhone(phone: string): boolean {
   return /^[6-9]\d{9}$/.test(sanitizeIndianPhone(phone));
 }
 
+export function sanitizeAadhaar(raw: string): string {
+  return raw.replace(/\D/g, '').slice(0, 12);
+}
+
+export function isValidAadhaarOptional(raw: string): boolean {
+  const digits = sanitizeAadhaar(raw);
+  return digits.length === 0 || digits.length === 12;
+}
+
+export function formatAadhaarGrouped(raw: string | undefined | null): string {
+  const digits = sanitizeAadhaar(raw || '');
+  if (!digits) return '';
+  return digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+}
+
+export function maskAadhaar(raw: string | undefined | null): string {
+  const digits = sanitizeAadhaar(raw || '');
+  if (digits.length !== 12) return '';
+  return `XXXX XXXX ${digits.slice(8)}`;
+}
+
 export function mapPurityToMetalCategory(purity: MetalPurity | null | undefined): string | null {
   if (!purity) return null;
   if (purity === '22K Gold' || purity === '18K Gold' || purity === '24K Gold') {

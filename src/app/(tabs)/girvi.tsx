@@ -47,7 +47,7 @@ export default function GirviScreen() {
       if (statusTab === 'COPY_PENDING' && g.hardCopyAdded) return false;
       if (metalFilter !== 'ALL' && g.metal !== metalFilter) return false;
       if (q) {
-        const hay = `${g.customerName} ${g.fatherName} ${g.village} ${g.paraMohalla || ''} ${g.landmark || ''} ${g.phone} ${g.packetNo || ''} ${g.itemName}`.toLowerCase();
+        const hay = `${g.customerName} ${g.fatherName} ${g.village} ${g.paraMohalla || ''} ${g.landmark || ''} ${g.phone} ${g.aadhaarNo || ''} ${g.packetNo || ''} ${g.itemName}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;

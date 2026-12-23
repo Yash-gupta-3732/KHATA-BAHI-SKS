@@ -16,6 +16,7 @@ import {
   formatCustomerRelation,
   formatDateDDMMMYYYY,
   formatINR,
+  maskAadhaar,
 } from '@/utils/format';
 import { calculateGirviInterest } from '@/utils/girvi';
 import {
@@ -170,6 +171,7 @@ export async function exportCustomersCsvBackup(customers: Customer[]): Promise<v
     'Para / Mohalla',
     'Ghar ke Paas (Landmark)',
     'Phone',
+    'Aadhaar (Masked)',
     'Total Billed (INR)',
     'Total Paid (INR)',
     'Balance Due (INR)',
@@ -186,6 +188,7 @@ export async function exportCustomersCsvBackup(customers: Customer[]): Promise<v
     c.paraMohalla || '',
     c.landmark || '',
     c.phone,
+    maskAadhaar(c.aadhaarNo),
     c.totalBilled,
     c.totalPaid,
     c.balanceDue,
@@ -742,6 +745,7 @@ export async function exportGirviCsvBackup(entries: GirviEntry[]): Promise<void>
     'Para / Mohalla',
     'Landmark',
     'Phone',
+    'Aadhaar (Masked)',
     'Item Name',
     'Metal',
     'Purity',
@@ -775,6 +779,7 @@ export async function exportGirviCsvBackup(entries: GirviEntry[]): Promise<void>
       g.paraMohalla || '',
       g.landmark || '',
       g.phone,
+      maskAadhaar(g.aadhaarNo),
       g.itemName,
       g.metal,
       g.purity || '',

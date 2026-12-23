@@ -72,6 +72,7 @@ import {
   isValidIndianPhone,
   normalizeVillage,
   resolveRelationType,
+  sanitizeAadhaar,
   sanitizeIndianPhone,
   startOfDayMs,
   startOfMonthMs,
@@ -668,7 +669,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
 
     const result = customers.filter((c) => {
       if (q) {
-        const hay = `${c.name} ${c.fatherName} ${c.village} ${c.paraMohalla || ''} ${c.landmark || ''} ${c.phone} ${(c.billRefs || []).join(' ')}`.toLowerCase();
+        const hay = `${c.name} ${c.fatherName} ${c.village} ${c.paraMohalla || ''} ${c.landmark || ''} ${c.phone} ${c.aadhaarNo || ''} ${(c.billRefs || []).join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
 
@@ -832,6 +833,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
           paraMohalla: (input.paraMohalla || '').trim(),
           landmark: (input.landmark || '').trim(),
           phone: sanitizeIndianPhone(input.phone),
+          aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
           totalBilled: 0,
           totalPaid: 0,
           balanceDue: 0,
@@ -876,6 +878,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
                   paraMohalla: (input.paraMohalla || '').trim(),
                   landmark: (input.landmark || '').trim(),
                   phone: sanitizeIndianPhone(input.phone),
+                  aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
                 }
               : c
           ),
@@ -1319,6 +1322,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
           paraMohalla: (input.paraMohalla || '').trim(),
           landmark: (input.landmark || '').trim(),
           phone: sanitizeIndianPhone(input.phone),
+          aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
           packetNo: (input.packetNo || '').trim(),
           itemName: input.itemName.trim(),
           metal: input.metal,
@@ -1367,6 +1371,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
                   paraMohalla: (input.paraMohalla || '').trim(),
                   landmark: (input.landmark || '').trim(),
                   phone: sanitizeIndianPhone(input.phone),
+                  aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
                   packetNo: (input.packetNo || '').trim(),
                   itemName: input.itemName.trim(),
                   metal: input.metal,

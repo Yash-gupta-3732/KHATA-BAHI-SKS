@@ -21,6 +21,7 @@ import {
 import {
   normalizeVillage,
   resolveRelationType,
+  sanitizeAadhaar,
   sanitizeIndianPhone,
   stripRelationPrefix,
   toEpochMs,
@@ -35,6 +36,7 @@ export interface GirviInput {
   paraMohalla?: string;
   landmark?: string;
   phone: string;
+  aadhaarNo?: string;
   packetNo?: string;
   itemName: string;
   metal: GirviMetal;
@@ -99,6 +101,7 @@ function mapGirviDoc(id: string, data: Record<string, unknown>): GirviEntry {
     paraMohalla: data.paraMohalla ? String(data.paraMohalla).trim() : '',
     landmark: data.landmark ? String(data.landmark).trim() : '',
     phone: sanitizeIndianPhone(String(data.phone ?? '')),
+    aadhaarNo: sanitizeAadhaar(String(data.aadhaarNo ?? '')),
     packetNo: data.packetNo ? String(data.packetNo).trim() : '',
     itemName: String(data.itemName ?? ''),
     metal,
@@ -179,6 +182,7 @@ export async function createGirviEntry(uid: string, input: GirviInput): Promise<
     paraMohalla: (input.paraMohalla || '').trim(),
     landmark: (input.landmark || '').trim(),
     phone: sanitizeIndianPhone(input.phone),
+    aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
     packetNo: (input.packetNo || '').trim(),
     itemName: input.itemName.trim(),
     metal: input.metal,
@@ -226,6 +230,7 @@ export async function updateGirviEntry(
     paraMohalla: (input.paraMohalla || '').trim(),
     landmark: (input.landmark || '').trim(),
     phone: sanitizeIndianPhone(input.phone),
+    aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
     packetNo: (input.packetNo || '').trim(),
     itemName: input.itemName.trim(),
     metal: input.metal,

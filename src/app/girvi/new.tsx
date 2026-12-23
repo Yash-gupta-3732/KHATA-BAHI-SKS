@@ -27,9 +27,12 @@ import {
 import { showAlert } from '@/utils/dialogs';
 import {
   addMonthsMs,
+  formatAadhaarGrouped,
   formatDateDDMMMYYYY,
   formatINR,
+  isValidAadhaarOptional,
   parsePositiveNumber,
+  sanitizeAadhaar,
   sanitizeIndianPhone,
 } from '@/utils/format';
 
@@ -60,6 +63,7 @@ export default function AddOrEditGirviScreen() {
   const [paraMohalla, setParaMohalla] = useState(existing?.paraMohalla ?? '');
   const [landmark, setLandmark] = useState(existing?.landmark ?? '');
   const [phone, setPhone] = useState(existing?.phone ?? '');
+  const [aadhaarNo, setAadhaarNo] = useState(existing?.aadhaarNo ?? '');
 
   const [packetNo, setPacketNo] = useState(existing?.packetNo ?? '');
   const [itemName, setItemName] = useState(existing?.itemName ?? '');
@@ -119,6 +123,7 @@ export default function AddOrEditGirviScreen() {
     setParaMohalla(c.paraMohalla || '');
     setLandmark(c.landmark || '');
     setPhone(c.phone);
+    setAadhaarNo(c.aadhaarNo || '');
   };
 
   const relationLabel =
@@ -145,6 +150,10 @@ export default function AddOrEditGirviScreen() {
       showAlert('Check Rate', 'Byaj dar (%) 0 se 100 ke beech daalein.');
       return;
     }
+    if (!isValidAadhaarOptional(aadhaarNo)) {
+      showAlert('Galat Aadhaar', 'Aadhaar number 12 digits ka hona chahiye ya khaali chhodein.');
+      return;
+    }
 
     const wVal = weightText.trim() ? parsePositiveNumber(weightText) : null;
     setSaving(true);
@@ -157,6 +166,7 @@ export default function AddOrEditGirviScreen() {
         paraMohalla: paraMohalla.trim(),
         landmark: landmark.trim(),
         phone: sanitizeIndianPhone(phone),
+        aadhaarNo: sanitizeAadhaar(aadhaarNo),
         packetNo: packetNo.trim(),
         itemName: itemName.trim(),
         metal,
@@ -318,6 +328,17 @@ export default function AddOrEditGirviScreen() {
             keyboardType="phone-pad"
             maxLength={10}
             placeholder="10-digit mobile number"
+            placeholderTextColor={Palette.textMuted}
+            style={styles.input}
+          />
+
+          <Text style={styles.label}>Aadhaar Number (Optional — 12 digits)</Text>
+          <TextInput
+            value={formatAadhaarGrouped(aadhaarNo)}
+            onChangeText={(t) => setAadhaarNo(sanitizeAadhaar(t))}
+            keyboardType="number-pad"
+            maxLength={14}
+            placeholder="XXXX XXXX XXXX"
             placeholderTextColor={Palette.textMuted}
             style={styles.input}
           />

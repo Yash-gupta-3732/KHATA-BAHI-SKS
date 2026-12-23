@@ -36,6 +36,7 @@ import {
   formatDateDDMMMYYYY,
   normalizeVillage,
   resolveRelationType,
+  sanitizeAadhaar,
   sanitizeIndianPhone,
   stripRelationPrefix,
   toEpochMs,
@@ -55,6 +56,7 @@ export interface CustomerInput {
   paraMohalla?: string;
   landmark?: string;
   phone: string;
+  aadhaarNo?: string;
 }
 
 export interface SaleInput {
@@ -192,6 +194,7 @@ function mapCustomerDoc(id: string, data: Record<string, unknown>): Customer {
     paraMohalla: data.paraMohalla ? String(data.paraMohalla).trim() : '',
     landmark: data.landmark ? String(data.landmark).trim() : '',
     phone: sanitizeIndianPhone(String(data.phone ?? '')),
+    aadhaarNo: sanitizeAadhaar(String(data.aadhaarNo ?? '')),
     totalBilled,
     totalPaid,
     balanceDue,
@@ -436,6 +439,7 @@ export async function createCustomer(uid: string, input: CustomerInput): Promise
     paraMohalla: (input.paraMohalla || '').trim(),
     landmark: (input.landmark || '').trim(),
     phone: sanitizeIndianPhone(input.phone),
+    aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
     totalBilled: 0,
     totalPaid: 0,
     balanceDue: 0,
@@ -469,6 +473,7 @@ export async function updateCustomerInfo(
     paraMohalla: (input.paraMohalla || '').trim(),
     landmark: (input.landmark || '').trim(),
     phone: sanitizeIndianPhone(input.phone),
+    aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
   });
 }
 
