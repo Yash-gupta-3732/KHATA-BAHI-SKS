@@ -13,6 +13,7 @@ import {
 
 import { DateField } from '@/components/DateField';
 import { KeyboardScrollView } from '@/components/KeyboardScrollView';
+import { MultiPhoneInput } from '@/components/MultiPhoneInput';
 import { Palette, Radii, Shadows, Spacing } from '@/constants/theme';
 import { useShopData } from '@/context/ShopDataContext';
 import {
@@ -31,8 +32,10 @@ import {
   formatDateDDMMMYYYY,
   formatINR,
   isValidAadhaarOptional,
+  isValidIndianPhone,
   parsePositiveNumber,
   sanitizeAadhaar,
+  sanitizeAlternatePhones,
   sanitizeIndianPhone,
 } from '@/utils/format';
 
@@ -63,6 +66,9 @@ export default function AddOrEditGirviScreen() {
   const [paraMohalla, setParaMohalla] = useState(existing?.paraMohalla ?? '');
   const [landmark, setLandmark] = useState(existing?.landmark ?? '');
   const [phone, setPhone] = useState(existing?.phone ?? '');
+  const [alternatePhones, setAlternatePhones] = useState<string[]>(
+    existing?.alternatePhones ?? []
+  );
   const [aadhaarNo, setAadhaarNo] = useState(existing?.aadhaarNo ?? '');
 
   const [packetNo, setPacketNo] = useState(existing?.packetNo ?? '');
@@ -123,6 +129,7 @@ export default function AddOrEditGirviScreen() {
     setParaMohalla(c.paraMohalla || '');
     setLandmark(c.landmark || '');
     setPhone(c.phone);
+    setAlternatePhones(c.alternatePhones ?? []);
     setAadhaarNo(c.aadhaarNo || '');
   };
 
@@ -150,6 +157,20 @@ export default function AddOrEditGirviScreen() {
       showAlert('Check Rate', 'Byaj dar (%) 0 se 100 ke beech daalein.');
       return;
     }
+    if (phone.trim() && !isValidIndianPhone(phone)) {
+      showAlert('Galat Phone', 'Primary mobile number sahi 10-digit hona chahiye ya khaali chhodein.');
+      return;
+    }
+    for (let i = 0; i < alternatePhones.length; i += 1) {
+      const alt = alternatePhones[i].trim();
+      if (alt && !isValidIndianPhone(alt)) {
+        showAlert(
+          'Galat Extra Phone',
+          `Extra Mobile #${i + 2} sahi 10-digit Indian mobile number hona chahiye.`
+        );
+        return;
+      }
+    }
     if (!isValidAadhaarOptional(aadhaarNo)) {
       showAlert('Galat Aadhaar', 'Aadhaar number 12 digits ka hona chahiye ya khaali chhodein.');
       return;
@@ -166,6 +187,7 @@ export default function AddOrEditGirviScreen() {
         paraMohalla: paraMohalla.trim(),
         landmark: landmark.trim(),
         phone: sanitizeIndianPhone(phone),
+        alternatePhones: sanitizeAlternatePhones(alternatePhones, phone),
         aadhaarNo: sanitizeAadhaar(aadhaarNo),
         packetNo: packetNo.trim(),
         itemName: itemName.trim(),
@@ -321,15 +343,12 @@ export default function AddOrEditGirviScreen() {
             style={styles.input}
           />
 
-          <Text style={styles.label}>Mobile Number (Optional)</Text>
-          <TextInput
-            value={phone}
-            onChangeText={(t) => setPhone(sanitizeIndianPhone(t))}
-            keyboardType="phone-pad"
-            maxLength={10}
-            placeholder="10-digit mobile number"
-            placeholderTextColor={Palette.textMuted}
-            style={styles.input}
+          <MultiPhoneInput
+            primaryPhone={phone}
+            alternatePhones={alternatePhones}
+            onChangePrimary={setPhone}
+            onChangeAlternates={setAlternatePhones}
+            primaryLabel="Mobile Number (Primary, Optional)"
           />
 
           <Text style={styles.label}>Aadhaar Number (Optional — 12 digits)</Text>

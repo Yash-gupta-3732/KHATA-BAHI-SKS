@@ -22,6 +22,7 @@ import {
   normalizeVillage,
   resolveRelationType,
   sanitizeAadhaar,
+  sanitizeAlternatePhones,
   sanitizeIndianPhone,
   stripRelationPrefix,
   toEpochMs,
@@ -36,6 +37,7 @@ export interface GirviInput {
   paraMohalla?: string;
   landmark?: string;
   phone: string;
+  alternatePhones?: string[];
   aadhaarNo?: string;
   packetNo?: string;
   itemName: string;
@@ -92,6 +94,7 @@ function mapGirviDoc(id: string, data: Record<string, unknown>): GirviEntry {
     data.metal === 'Silver' || data.metal === 'Other' ? data.metal : 'Gold';
   const status: GirviStatus = data.status === 'RELEASED' ? 'RELEASED' : 'ACTIVE';
 
+  const cleanPhone = sanitizeIndianPhone(String(data.phone ?? ''));
   return {
     id,
     customerName: String(data.customerName ?? ''),
@@ -100,7 +103,11 @@ function mapGirviDoc(id: string, data: Record<string, unknown>): GirviEntry {
     village: normalizeVillage(String(data.village ?? '')),
     paraMohalla: data.paraMohalla ? String(data.paraMohalla).trim() : '',
     landmark: data.landmark ? String(data.landmark).trim() : '',
-    phone: sanitizeIndianPhone(String(data.phone ?? '')),
+    phone: cleanPhone,
+    alternatePhones: sanitizeAlternatePhones(
+      Array.isArray(data.alternatePhones) ? data.alternatePhones.map(String) : [],
+      cleanPhone
+    ),
     aadhaarNo: sanitizeAadhaar(String(data.aadhaarNo ?? '')),
     packetNo: data.packetNo ? String(data.packetNo).trim() : '',
     itemName: String(data.itemName ?? ''),
@@ -182,6 +189,7 @@ export async function createGirviEntry(uid: string, input: GirviInput): Promise<
     paraMohalla: (input.paraMohalla || '').trim(),
     landmark: (input.landmark || '').trim(),
     phone: sanitizeIndianPhone(input.phone),
+    alternatePhones: sanitizeAlternatePhones(input.alternatePhones, input.phone),
     aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
     packetNo: (input.packetNo || '').trim(),
     itemName: input.itemName.trim(),
@@ -230,6 +238,7 @@ export async function updateGirviEntry(
     paraMohalla: (input.paraMohalla || '').trim(),
     landmark: (input.landmark || '').trim(),
     phone: sanitizeIndianPhone(input.phone),
+    alternatePhones: sanitizeAlternatePhones(input.alternatePhones, input.phone),
     aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
     packetNo: (input.packetNo || '').trim(),
     itemName: input.itemName.trim(),

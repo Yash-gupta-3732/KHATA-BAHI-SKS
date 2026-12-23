@@ -131,6 +131,33 @@ export function isValidIndianPhone(phone: string): boolean {
   return /^[6-9]\d{9}$/.test(sanitizeIndianPhone(phone));
 }
 
+export function sanitizeAlternatePhones(
+  list: string[] | undefined | null,
+  primaryPhone?: string
+): string[] {
+  if (!Array.isArray(list)) return [];
+  const primaryClean = sanitizeIndianPhone(primaryPhone || '');
+  const seen = new Set<string>(primaryClean ? [primaryClean] : []);
+  const out: string[] = [];
+  for (const raw of list) {
+    const clean = sanitizeIndianPhone(String(raw || ''));
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= 5) break;
+  }
+  return out;
+}
+
+export function getAllPhones(record: {
+  phone?: string;
+  alternatePhones?: string[];
+}): string[] {
+  const primary = sanitizeIndianPhone(record.phone || '');
+  const alts = sanitizeAlternatePhones(record.alternatePhones, primary);
+  return primary ? [primary, ...alts] : alts;
+}
+
 export function sanitizeAadhaar(raw: string): string {
   return raw.replace(/\D/g, '').slice(0, 12);
 }

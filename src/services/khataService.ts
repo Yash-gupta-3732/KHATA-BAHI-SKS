@@ -37,6 +37,7 @@ import {
   normalizeVillage,
   resolveRelationType,
   sanitizeAadhaar,
+  sanitizeAlternatePhones,
   sanitizeIndianPhone,
   stripRelationPrefix,
   toEpochMs,
@@ -56,6 +57,7 @@ export interface CustomerInput {
   paraMohalla?: string;
   landmark?: string;
   phone: string;
+  alternatePhones?: string[];
   aadhaarNo?: string;
 }
 
@@ -185,6 +187,7 @@ function mapCustomerDoc(id: string, data: Record<string, unknown>): Customer {
       ? data.relationType
       : undefined;
   const relationType = resolveRelationType({ relationType: rawRel, fatherName: rawFather });
+  const cleanPhone = sanitizeIndianPhone(String(data.phone ?? ''));
   return {
     id,
     name: String(data.name ?? ''),
@@ -193,7 +196,11 @@ function mapCustomerDoc(id: string, data: Record<string, unknown>): Customer {
     village: normalizeVillage(String(data.village ?? '')),
     paraMohalla: data.paraMohalla ? String(data.paraMohalla).trim() : '',
     landmark: data.landmark ? String(data.landmark).trim() : '',
-    phone: sanitizeIndianPhone(String(data.phone ?? '')),
+    phone: cleanPhone,
+    alternatePhones: sanitizeAlternatePhones(
+      Array.isArray(data.alternatePhones) ? data.alternatePhones.map(String) : [],
+      cleanPhone
+    ),
     aadhaarNo: sanitizeAadhaar(String(data.aadhaarNo ?? '')),
     totalBilled,
     totalPaid,
@@ -439,6 +446,7 @@ export async function createCustomer(uid: string, input: CustomerInput): Promise
     paraMohalla: (input.paraMohalla || '').trim(),
     landmark: (input.landmark || '').trim(),
     phone: sanitizeIndianPhone(input.phone),
+    alternatePhones: sanitizeAlternatePhones(input.alternatePhones, input.phone),
     aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
     totalBilled: 0,
     totalPaid: 0,
@@ -473,6 +481,7 @@ export async function updateCustomerInfo(
     paraMohalla: (input.paraMohalla || '').trim(),
     landmark: (input.landmark || '').trim(),
     phone: sanitizeIndianPhone(input.phone),
+    alternatePhones: sanitizeAlternatePhones(input.alternatePhones, input.phone),
     aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
   });
 }

@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 
 import { KeyboardScrollView } from '@/components/KeyboardScrollView';
+import { MultiPhoneInput } from '@/components/MultiPhoneInput';
 
 import { Palette, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useShopData } from '@/context/ShopDataContext';
@@ -20,11 +21,13 @@ import {
   formatAadhaarGrouped,
   formatCustomerRelation,
   formatINR,
+  getAllPhones,
   isValidAadhaarOptional,
   isValidIndianPhone,
   normalizeVillage,
   resolveRelationType,
   sanitizeAadhaar,
+  sanitizeAlternatePhones,
   sanitizeIndianPhone,
   stripRelationPrefix,
 } from '@/utils/format';
@@ -75,6 +78,7 @@ export default function AddOrEditCustomerScreen() {
     paraMohalla?: string;
     landmark?: string;
     phone?: string;
+    alternatePhones?: string[];
     aadhaarNo?: string;
   }>({});
   const [saving, setSaving] = useState(false);
@@ -88,6 +92,7 @@ export default function AddOrEditCustomerScreen() {
   const paraMohalla = draft.paraMohalla ?? existing?.paraMohalla ?? '';
   const landmark = draft.landmark ?? existing?.landmark ?? '';
   const phone = draft.phone ?? existing?.phone ?? '';
+  const alternatePhones = draft.alternatePhones ?? existing?.alternatePhones ?? [];
   const aadhaarNo = draft.aadhaarNo ?? existing?.aadhaarNo ?? '';
 
   // Detect existing customers with matching name or phone to prevent duplicate khatas
@@ -100,7 +105,8 @@ export default function AddOrEditCustomerScreen() {
     return customers
       .filter((c) => {
         const nameMatch = nameQ.length >= 2 && c.name.toLowerCase().includes(nameQ);
-        const phoneMatch = phoneDigits.length >= 4 && c.phone.includes(phoneDigits);
+        const phoneMatch =
+          phoneDigits.length >= 4 && getAllPhones(c).some((p) => p.includes(phoneDigits));
         return nameMatch || phoneMatch;
       })
       .slice(0, 5);
@@ -138,6 +144,7 @@ export default function AddOrEditCustomerScreen() {
         paraMohalla: paraMohalla.trim(),
         landmark: landmark.trim(),
         phone: cleanPhone,
+        alternatePhones: sanitizeAlternatePhones(alternatePhones, cleanPhone),
         aadhaarNo: sanitizeAadhaar(aadhaarNo),
       };
       if (existing) {
@@ -167,6 +174,16 @@ export default function AddOrEditCustomerScreen() {
     if (phone.trim() && !isValidIndianPhone(cleanPhone)) {
       showAlert('Galat Phone', 'Kripya sahi 10-digit Indian mobile number daalein ya khaali chhodein.');
       return;
+    }
+    for (let i = 0; i < alternatePhones.length; i += 1) {
+      const alt = alternatePhones[i].trim();
+      if (alt && !isValidIndianPhone(alt)) {
+        showAlert(
+          'Galat Extra Phone',
+          `Extra Mobile #${i + 2} sahi 10-digit Indian mobile number hona chahiye.`
+        );
+        return;
+      }
     }
     if (!isValidAadhaarOptional(aadhaarNo)) {
       showAlert('Galat Aadhaar', 'Aadhaar number 12 digits ka hona chahiye ya khaali chhodein.');
@@ -371,21 +388,12 @@ export default function AddOrEditCustomerScreen() {
             style={styles.input}
           />
 
-          <Text style={styles.label}>Mobile Number (10-digit, WhatsApp ke liye)</Text>
-          <View style={styles.phoneRow}>
-            <Text style={styles.prefix}>+91</Text>
-            <TextInput
-              value={phone}
-              onChangeText={(t) =>
-                setDraft((d) => ({ ...d, phone: t.replace(/\D/g, '').slice(0, 10) }))
-              }
-              placeholder="98XXXXXXXX"
-              placeholderTextColor={Palette.textMuted}
-              keyboardType="phone-pad"
-              maxLength={10}
-              style={styles.phoneInput}
-            />
-          </View>
+          <MultiPhoneInput
+            primaryPhone={phone}
+            alternatePhones={alternatePhones}
+            onChangePrimary={(digits) => setDraft((d) => ({ ...d, phone: digits }))}
+            onChangeAlternates={(next) => setDraft((d) => ({ ...d, alternatePhones: next }))}
+          />
 
           <Text style={styles.label}>Aadhaar Number (Optional — 12 digits)</Text>
           <TextInput

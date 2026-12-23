@@ -68,11 +68,13 @@ import {
   buildWhatsAppUrl,
   endOfDayMs,
   formatBillRef,
+  getAllPhones,
   getCommitmentStatus,
   isValidIndianPhone,
   normalizeVillage,
   resolveRelationType,
   sanitizeAadhaar,
+  sanitizeAlternatePhones,
   sanitizeIndianPhone,
   startOfDayMs,
   startOfMonthMs,
@@ -669,7 +671,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
 
     const result = customers.filter((c) => {
       if (q) {
-        const hay = `${c.name} ${c.fatherName} ${c.village} ${c.paraMohalla || ''} ${c.landmark || ''} ${c.phone} ${c.aadhaarNo || ''} ${(c.billRefs || []).join(' ')}`.toLowerCase();
+        const hay = `${c.name} ${c.fatherName} ${c.village} ${c.paraMohalla || ''} ${c.landmark || ''} ${getAllPhones(c).join(' ')} ${c.aadhaarNo || ''} ${(c.billRefs || []).join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
 
@@ -833,6 +835,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
           paraMohalla: (input.paraMohalla || '').trim(),
           landmark: (input.landmark || '').trim(),
           phone: sanitizeIndianPhone(input.phone),
+          alternatePhones: sanitizeAlternatePhones(input.alternatePhones, input.phone),
           aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
           totalBilled: 0,
           totalPaid: 0,
@@ -878,6 +881,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
                   paraMohalla: (input.paraMohalla || '').trim(),
                   landmark: (input.landmark || '').trim(),
                   phone: sanitizeIndianPhone(input.phone),
+                  alternatePhones: sanitizeAlternatePhones(input.alternatePhones, input.phone),
                   aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
                 }
               : c
@@ -1277,14 +1281,24 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
       options?: { latestItemOverride?: string; onMissingPhone?: () => void }
     ) => {
       if (!isValidIndianPhone(customer.phone)) {
-        if (options?.onMissingPhone) {
-          options.onMissingPhone();
-        } else {
-          showAlert(
-            'Phone Number Missing',
-            `${customer.name} ji ka 10-digit mobile number save karein WhatsApp reminder bhejne ke liye.`
-          );
+        const fallbackPhone = getAllPhones(customer).find((p) => isValidIndianPhone(p));
+        if (!fallbackPhone) {
+          if (options?.onMissingPhone) {
+            options.onMissingPhone();
+          } else {
+            showAlert(
+              'Phone Number Missing',
+              `${customer.name} ji ka 10-digit mobile number save karein WhatsApp reminder bhejne ke liye.`
+            );
+          }
+          return;
         }
+        const message = buildWhatsAppReminderText(
+          customer,
+          shopProfile,
+          options?.latestItemOverride
+        );
+        await Linking.openURL(buildWhatsAppUrl(fallbackPhone, message));
         return;
       }
 
@@ -1322,6 +1336,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
           paraMohalla: (input.paraMohalla || '').trim(),
           landmark: (input.landmark || '').trim(),
           phone: sanitizeIndianPhone(input.phone),
+          alternatePhones: sanitizeAlternatePhones(input.alternatePhones, input.phone),
           aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
           packetNo: (input.packetNo || '').trim(),
           itemName: input.itemName.trim(),
@@ -1371,6 +1386,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
                   paraMohalla: (input.paraMohalla || '').trim(),
                   landmark: (input.landmark || '').trim(),
                   phone: sanitizeIndianPhone(input.phone),
+                  alternatePhones: sanitizeAlternatePhones(input.alternatePhones, input.phone),
                   aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
                   packetNo: (input.packetNo || '').trim(),
                   itemName: input.itemName.trim(),
@@ -1484,7 +1500,10 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
 
   const sendGirviWhatsAppReminder = useCallback(
     async (entry: GirviEntry, options?: { onMissingPhone?: () => void }) => {
-      if (!isValidIndianPhone(entry.phone)) {
+      const targetPhone = isValidIndianPhone(entry.phone)
+        ? entry.phone
+        : getAllPhones(entry).find((p) => isValidIndianPhone(p));
+      if (!targetPhone) {
         if (options?.onMissingPhone) {
           options.onMissingPhone();
         } else {
@@ -1496,7 +1515,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       const message = buildGirviWhatsAppText(entry, shopProfile);
-      const url = buildWhatsAppUrl(entry.phone, message);
+      const url = buildWhatsAppUrl(targetPhone, message);
       await Linking.openURL(url);
     },
     [shopProfile]

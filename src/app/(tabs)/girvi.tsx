@@ -19,6 +19,7 @@ import {
   formatCustomerRelation,
   formatDateDDMMMYYYY,
   formatINR,
+  getAllPhones,
   getCommitmentStatus,
 } from '@/utils/format';
 import { calculateGirviInterest } from '@/utils/girvi';
@@ -47,7 +48,7 @@ export default function GirviScreen() {
       if (statusTab === 'COPY_PENDING' && g.hardCopyAdded) return false;
       if (metalFilter !== 'ALL' && g.metal !== metalFilter) return false;
       if (q) {
-        const hay = `${g.customerName} ${g.fatherName} ${g.village} ${g.paraMohalla || ''} ${g.landmark || ''} ${g.phone} ${g.aadhaarNo || ''} ${g.packetNo || ''} ${g.itemName}`.toLowerCase();
+        const hay = `${g.customerName} ${g.fatherName} ${g.village} ${g.paraMohalla || ''} ${g.landmark || ''} ${getAllPhones(g).join(' ')} ${g.aadhaarNo || ''} ${g.packetNo || ''} ${g.itemName}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -79,7 +80,7 @@ export default function GirviScreen() {
     const commitment = isReleased
       ? null
       : getCommitmentStatus(item.commitmentDate, item.principalAmount);
-    const hasPhone = Boolean(item.phone && item.phone.length === 10);
+    const hasPhone = getAllPhones(item).some((p) => p.length === 10);
 
     return (
       <Pressable

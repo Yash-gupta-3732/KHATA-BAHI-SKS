@@ -22,6 +22,7 @@ import {
   formatCustomerRelation,
   formatDateDDMMMYYYY,
   formatINR,
+  getAllPhones,
   getCommitmentStatus,
   isValidIndianPhone,
   maskAadhaar,
@@ -127,12 +128,14 @@ export default function CustomerDetailScreen() {
     );
   }
 
-  const handleCall = () => {
-    if (!isValidIndianPhone(customer.phone)) {
+  const handleCall = (specificPhone?: string) => {
+    const target =
+      specificPhone || getAllPhones(customer).find((p) => isValidIndianPhone(p)) || '';
+    if (!isValidIndianPhone(target)) {
       showAlert('Phone Missing', 'Is grahak ka phone number add karein.');
       return;
     }
-    void Linking.openURL(`tel:+91${customer.phone}`);
+    void Linking.openURL(`tel:+91${target}`);
   };
 
   const handleWhatsApp = () => {
@@ -270,8 +273,22 @@ export default function CustomerDetailScreen() {
                     {customer.paraMohalla ? ` • ${customer.paraMohalla}` : ''}
                   </Text>
                 </View>
-                {customer.phone ? (
-                  <Text style={styles.phoneLabel}>+91 {customer.phone}</Text>
+                {getAllPhones(customer).length > 0 ? (
+                  <View style={styles.phonesWrap}>
+                    {getAllPhones(customer).map((p, idx) => (
+                      <Pressable
+                        key={p}
+                        onPress={() => handleCall(p)}
+                        style={styles.phoneChip}
+                        hitSlop={4}>
+                        <Ionicons name="call-outline" size={11} color={Palette.maroon} />
+                        <Text style={styles.phoneChipText}>
+                          +91 {p}
+                          {idx === 0 && getAllPhones(customer).length > 1 ? ' (Main)' : ''}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
                 ) : (
                   <Text style={styles.phoneMissing}>No phone saved</Text>
                 )}
@@ -333,7 +350,7 @@ export default function CustomerDetailScreen() {
             </View>
 
             <View style={styles.contactBtns}>
-              <Pressable onPress={handleCall} style={styles.iconCircleBtn}>
+              <Pressable onPress={() => handleCall()} style={styles.iconCircleBtn}>
                 <Ionicons name="call" size={18} color={Palette.maroon} />
               </Pressable>
               <Pressable onPress={handleWhatsApp} style={styles.waPillBtn}>
@@ -1292,6 +1309,27 @@ const styles = StyleSheet.create({
   },
   aadhaarText: {
     fontSize: 12,
+    fontWeight: '700',
+    color: Palette.textSecondary,
+  },
+  phonesWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 5,
+  },
+  phoneChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: Palette.ivorySurface,
+    borderWidth: 1,
+    borderColor: Palette.ivoryBorder,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  phoneChipText: {
+    fontSize: 11.5,
     fontWeight: '700',
     color: Palette.textSecondary,
   },

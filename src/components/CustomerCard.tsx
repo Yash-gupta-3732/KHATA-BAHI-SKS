@@ -8,6 +8,7 @@ import {
   formatCustomerRelation,
   formatDateDDMMMYYYY,
   formatINR,
+  getAllPhones,
   getCommitmentStatus,
 } from '@/utils/format';
 
@@ -19,7 +20,8 @@ interface CustomerCardProps {
 
 export function CustomerCard({ customer, onPress, onWhatsAppPress }: CustomerCardProps) {
   const isBaaki = customer.balanceDue > 0;
-  const hasPhone = Boolean(customer.phone && customer.phone.length === 10);
+  const allPhones = getAllPhones(customer);
+  const hasPhone = allPhones.some((p) => p.length === 10);
   const commitment = getCommitmentStatus(customer.nextCommitmentDate, customer.balanceDue);
   const pendingHardCopy = customer.pendingHardCopyCount ?? 0;
 

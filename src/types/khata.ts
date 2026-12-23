@@ -68,6 +68,7 @@ export interface Customer {
   paraMohalla?: string;
   landmark?: string;
   phone: string;
+  alternatePhones?: string[];
   aadhaarNo?: string;
   totalBilled: number;
   totalPaid: number;
@@ -185,6 +186,7 @@ export interface GirviEntry {
   paraMohalla?: string;
   landmark?: string;
   phone: string;
+  alternatePhones?: string[];
   aadhaarNo?: string;
   packetNo?: string;
   itemName: string;

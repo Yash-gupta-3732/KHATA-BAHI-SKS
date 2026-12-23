@@ -16,6 +16,7 @@ import {
   formatCustomerRelation,
   formatDateDDMMMYYYY,
   formatINR,
+  getAllPhones,
   maskAadhaar,
 } from '@/utils/format';
 import { calculateGirviInterest } from '@/utils/girvi';
@@ -187,7 +188,7 @@ export async function exportCustomersCsvBackup(customers: Customer[]): Promise<v
     c.village,
     c.paraMohalla || '',
     c.landmark || '',
-    c.phone,
+    getAllPhones(c).join(' / '),
     maskAadhaar(c.aadhaarNo),
     c.totalBilled,
     c.totalPaid,
@@ -486,7 +487,7 @@ export async function generateAndShareCustomerPdf(
             ${escapeHtml(formatCustomerRelation(customer))} • Gaon: <strong>${escapeHtml(customer.village || '-')}</strong>${
               customer.paraMohalla ? ` • Para/Mohalla: <strong>${escapeHtml(customer.paraMohalla)}</strong>` : ''
             }
-            ${customer.phone ? ` • Mob: +91 ${escapeHtml(customer.phone)}` : ''}
+            ${getAllPhones(customer).length > 0 ? ` • Mob: ${getAllPhones(customer).map((p) => `+91 ${escapeHtml(p)}`).join(', ')}` : ''}
           </div>
           ${
             customer.landmark
@@ -778,7 +779,7 @@ export async function exportGirviCsvBackup(entries: GirviEntry[]): Promise<void>
       g.village,
       g.paraMohalla || '',
       g.landmark || '',
-      g.phone,
+      getAllPhones(g).join(' / '),
       maskAadhaar(g.aadhaarNo),
       g.itemName,
       g.metal,
@@ -883,7 +884,7 @@ export async function generateAndShareGirviPdf(
           <div class="sub">
             ${escapeHtml(formatCustomerRelation(entry))} • Gaon: <strong>${escapeHtml(entry.village || '-')}</strong>${
               entry.paraMohalla ? ` • ${escapeHtml(entry.paraMohalla)}` : ''
-            }${entry.phone ? ` • Mob: +91 ${escapeHtml(entry.phone)}` : ''}
+            }${getAllPhones(entry).length > 0 ? ` • Mob: ${getAllPhones(entry).map((p) => `+91 ${escapeHtml(p)}`).join(', ')}` : ''}
           </div>
           ${entry.landmark ? `<div class="sub">Ghar ke paas: ${escapeHtml(entry.landmark)}</div>` : ''}
         </div>

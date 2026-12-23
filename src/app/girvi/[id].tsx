@@ -24,6 +24,7 @@ import {
   formatCustomerRelation,
   formatDateDDMMMYYYY,
   formatINR,
+  getAllPhones,
   getCommitmentStatus,
   isValidIndianPhone,
   maskAadhaar,
@@ -198,12 +199,14 @@ export default function GirviDetailScreen() {
     }
   };
 
-  const handleCall = () => {
-    if (!isValidIndianPhone(entry.phone)) {
+  const handleCall = (specificPhone?: string) => {
+    const target =
+      specificPhone || getAllPhones(entry).find((p) => isValidIndianPhone(p)) || '';
+    if (!isValidIndianPhone(target)) {
       showAlert('Phone Missing', 'Is grahak ka phone number add karein.');
       return;
     }
-    void Linking.openURL(`tel:+91${entry.phone}`);
+    void Linking.openURL(`tel:+91${target}`);
   };
 
   return (
@@ -260,8 +263,24 @@ export default function GirviDetailScreen() {
               <Text style={styles.subText}>
                 {entry.village || '-'}
                 {entry.paraMohalla ? ` • ${entry.paraMohalla}` : ''}
-                {entry.phone ? ` • +91 ${entry.phone}` : ''}
               </Text>
+              {getAllPhones(entry).length > 0 && (
+                <View style={styles.phonesWrap}>
+                  {getAllPhones(entry).map((p, idx) => (
+                    <Pressable
+                      key={p}
+                      onPress={() => handleCall(p)}
+                      style={styles.phoneChip}
+                      hitSlop={4}>
+                      <Ionicons name="call-outline" size={11} color={Palette.maroon} />
+                      <Text style={styles.phoneChipText}>
+                        +91 {p}
+                        {idx === 0 && getAllPhones(entry).length > 1 ? ' (Main)' : ''}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
               {entry.landmark ? (
                 <Text style={styles.subText}>Ghar ke paas: {entry.landmark}</Text>
               ) : null}
@@ -283,7 +302,7 @@ export default function GirviDetailScreen() {
               ) : null}
             </View>
             <View style={styles.contactBtns}>
-              <Pressable onPress={handleCall} style={styles.iconCircle}>
+              <Pressable onPress={() => handleCall()} style={styles.iconCircle}>
                 <Ionicons name="call" size={18} color={Palette.maroon} />
               </Pressable>
             </View>
@@ -1009,6 +1028,28 @@ const styles = StyleSheet.create({
   },
   aadhaarText: {
     fontSize: 12,
+    fontWeight: '700',
+    color: Palette.textSecondary,
+  },
+  phonesWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 5,
+    marginTop: 4,
+  },
+  phoneChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: Palette.ivorySurface,
+    borderWidth: 1,
+    borderColor: Palette.ivoryBorder,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  phoneChipText: {
+    fontSize: 11.5,
     fontWeight: '700',
     color: Palette.textSecondary,
   },
