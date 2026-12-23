@@ -1,28 +1,92 @@
-import { Customer, MetalPurity, RelationType, ShopProfile } from '@/types/khata';
+import {
+  Customer,
+  CustomerRelation,
+  MetalPurity,
+  RelationType,
+  ShopProfile,
+} from '@/types/khata';
 
 export function resolveRelationType(customer: {
   relationType?: RelationType;
   fatherName?: string;
 }): RelationType {
   if (customer.relationType === 'W/O') return 'W/O';
+  if (customer.relationType === 'D/O') return 'D/O';
   if (customer.relationType === 'Putra') return 'Putra';
   if (customer.relationType === 'S/O') return 'S/O';
   if (/^\s*w\/o\b/i.test(customer.fatherName || '')) return 'W/O';
+  if (/^\s*d\/o\b/i.test(customer.fatherName || '')) return 'D/O';
   if (/^\s*putra\b/i.test(customer.fatherName || '')) return 'Putra';
   return 'S/O';
 }
 
 export function stripRelationPrefix(name: string): string {
-  return name.replace(/^\s*(?:s\/o|w\/o|putra)\s*[:.-]?\s*/i, '').trim();
+  return name.replace(/^\s*(?:s\/o|w\/o|d\/o|putra)\s*[:.-]?\s*/i, '').trim();
+}
+
+export function formatSingleRelation(rel: CustomerRelation, emptyFallback = '-'): string {
+  const cleanName = stripRelationPrefix(rel.name || '') || emptyFallback;
+  return rel.type === 'Putra' ? `Putra: ${cleanName}` : `${rel.type} ${cleanName}`;
+}
+
+export function sanitizeRelations(
+  list: CustomerRelation[] | undefined | null,
+  fallbackType?: RelationType,
+  fallbackName?: string
+): CustomerRelation[] {
+  const seen = new Set<string>();
+  const out: CustomerRelation[] = [];
+
+  if (Array.isArray(list)) {
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const type = resolveRelationType({ relationType: item.type, fatherName: item.name });
+      const name = stripRelationPrefix(String(item.name || '')).slice(0, 140);
+      if (!name) continue;
+      const key = `${type}:${name.toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ type, name });
+      if (out.length >= 5) break;
+    }
+  }
+
+  if (out.length === 0 && fallbackName) {
+    const cleanFallback = stripRelationPrefix(fallbackName).slice(0, 140);
+    if (cleanFallback) {
+      const type = resolveRelationType({
+        relationType: fallbackType,
+        fatherName: fallbackName,
+      });
+      out.push({ type, name: cleanFallback });
+    }
+  }
+
+  return out;
+}
+
+export function getAllCustomerRelations(customer: {
+  relationType?: RelationType;
+  fatherName?: string;
+  relations?: CustomerRelation[];
+}): CustomerRelation[] {
+  return sanitizeRelations(customer.relations, customer.relationType, customer.fatherName);
 }
 
 export function formatCustomerRelation(
-  customer: { relationType?: RelationType; fatherName?: string },
+  customer: {
+    relationType?: RelationType;
+    fatherName?: string;
+    relations?: CustomerRelation[];
+  },
   emptyFallback = '-'
 ): string {
-  const rel = resolveRelationType(customer);
-  const cleanName = stripRelationPrefix(customer.fatherName || '') || emptyFallback;
-  return rel === 'Putra' ? `Putra: ${cleanName}` : `${rel} ${cleanName}`;
+  const list = getAllCustomerRelations(customer);
+  if (list.length === 0) {
+    const rel = resolveRelationType(customer);
+    return rel === 'Putra' ? `Putra: ${emptyFallback}` : `${rel} ${emptyFallback}`;
+  }
+  return list.map((r) => formatSingleRelation(r, emptyFallback)).join(' • ');
 }
 
 export function formatBillRef(billBookNo?: string | null, billNo?: string | null): string {
@@ -228,8 +292,8 @@ export function buildWhatsAppReminderText(
     return `Namaste ${customer.name} ji (${relationLine}, ${customer.village}),\n\n*${shopProfile.shopName}*\nAapka Khata Vivaran:\n• Kul Kharidari: ${formatINR(customer.totalBilled)}\n• Kul Jama: ${formatINR(customer.totalPaid)}\n• *Shesh Baaki: ${formatINR(customer.balanceDue)}*\n\nRecent Saman: ${recentSaman}\nKripya suvidha anusar shesh rashi jama karwayein. Dhanyawad!`;
   }
 
-  // Upgrade legacy "S/O {fatherName}" or "W/O {fatherName}" templates automatically
-  let message = template.replace(/\b(?:S\/O|W\/O|Putra:?)\s*\{fatherName\}/gi, relationLine);
+  // Upgrade legacy "S/O {fatherName}" / "W/O {fatherName}" / "D/O {fatherName}" templates automatically
+  let message = template.replace(/\b(?:S\/O|W\/O|D\/O|Putra:?)\s*\{fatherName\}/gi, relationLine);
   for (const [token, value] of Object.entries(replacements)) {
     message = message.split(token).join(value);
   }

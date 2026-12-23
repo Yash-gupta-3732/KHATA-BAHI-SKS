@@ -12,6 +12,7 @@ import {
 import { getFirebaseDb } from '@/config/firebase';
 import { writeCachedGirvi } from '@/services/offlineCache';
 import {
+  CustomerRelation,
   GirviEntry,
   GirviMetal,
   GirviStatus,
@@ -24,6 +25,7 @@ import {
   sanitizeAadhaar,
   sanitizeAlternatePhones,
   sanitizeIndianPhone,
+  sanitizeRelations,
   stripRelationPrefix,
   toEpochMs,
 } from '@/utils/format';
@@ -33,6 +35,7 @@ export interface GirviInput {
   customerName: string;
   relationType?: RelationType;
   fatherName: string;
+  relations?: CustomerRelation[];
   village: string;
   paraMohalla?: string;
   landmark?: string;
@@ -87,9 +90,16 @@ function girviDocRef(uid: string, girviId: string) {
 function mapGirviDoc(id: string, data: Record<string, unknown>): GirviEntry {
   const rawFather = String(data.fatherName ?? '');
   const rawRel =
-    data.relationType === 'W/O' || data.relationType === 'Putra' || data.relationType === 'S/O'
+    data.relationType === 'W/O' ||
+    data.relationType === 'D/O' ||
+    data.relationType === 'Putra' ||
+    data.relationType === 'S/O'
       ? data.relationType
       : undefined;
+  const rawRelations = Array.isArray(data.relations)
+    ? (data.relations as CustomerRelation[])
+    : undefined;
+  const relations = sanitizeRelations(rawRelations, rawRel, rawFather);
   const metal: GirviMetal =
     data.metal === 'Silver' || data.metal === 'Other' ? data.metal : 'Gold';
   const status: GirviStatus = data.status === 'RELEASED' ? 'RELEASED' : 'ACTIVE';
@@ -98,8 +108,11 @@ function mapGirviDoc(id: string, data: Record<string, unknown>): GirviEntry {
   return {
     id,
     customerName: String(data.customerName ?? ''),
-    relationType: resolveRelationType({ relationType: rawRel, fatherName: rawFather }),
-    fatherName: stripRelationPrefix(rawFather),
+    relationType:
+      relations[0]?.type ??
+      resolveRelationType({ relationType: rawRel, fatherName: rawFather }),
+    fatherName: relations[0]?.name ?? stripRelationPrefix(rawFather),
+    relations,
     village: normalizeVillage(String(data.village ?? '')),
     paraMohalla: data.paraMohalla ? String(data.paraMohalla).trim() : '',
     landmark: data.landmark ? String(data.landmark).trim() : '',
@@ -172,10 +185,19 @@ export function subscribeGirviEntries(
 export async function createGirviEntry(uid: string, input: GirviInput): Promise<string> {
   const newRef = doc(girviCollectionRef(uid));
   const now = Timestamp.now();
-  const relationType = resolveRelationType({
-    relationType: input.relationType,
-    fatherName: input.fatherName,
-  });
+  const relations = sanitizeRelations(
+    input.relations,
+    input.relationType,
+    input.fatherName
+  );
+  const primaryRel = relations[0];
+  const relationType = primaryRel
+    ? primaryRel.type
+    : resolveRelationType({
+        relationType: input.relationType,
+        fatherName: input.fatherName,
+      });
+  const fatherName = primaryRel ? primaryRel.name : stripRelationPrefix(input.fatherName);
   const commitmentDateMs =
     input.commitmentDate && Number.isFinite(input.commitmentDate)
       ? input.commitmentDate
@@ -184,7 +206,8 @@ export async function createGirviEntry(uid: string, input: GirviInput): Promise<
   await setDoc(newRef, {
     customerName: input.customerName.trim(),
     relationType,
-    fatherName: stripRelationPrefix(input.fatherName),
+    fatherName,
+    relations,
     village: normalizeVillage(input.village),
     paraMohalla: (input.paraMohalla || '').trim(),
     landmark: (input.landmark || '').trim(),
@@ -221,10 +244,19 @@ export async function updateGirviEntry(
   girviId: string,
   input: GirviInput
 ): Promise<void> {
-  const relationType = resolveRelationType({
-    relationType: input.relationType,
-    fatherName: input.fatherName,
-  });
+  const relations = sanitizeRelations(
+    input.relations,
+    input.relationType,
+    input.fatherName
+  );
+  const primaryRel = relations[0];
+  const relationType = primaryRel
+    ? primaryRel.type
+    : resolveRelationType({
+        relationType: input.relationType,
+        fatherName: input.fatherName,
+      });
+  const fatherName = primaryRel ? primaryRel.name : stripRelationPrefix(input.fatherName);
   const commitmentDateMs =
     input.commitmentDate && Number.isFinite(input.commitmentDate)
       ? input.commitmentDate
@@ -233,7 +265,8 @@ export async function updateGirviEntry(
   await updateDoc(girviDocRef(uid, girviId), {
     customerName: input.customerName.trim(),
     relationType,
-    fatherName: stripRelationPrefix(input.fatherName),
+    fatherName,
+    relations,
     village: normalizeVillage(input.village),
     paraMohalla: (input.paraMohalla || '').trim(),
     landmark: (input.landmark || '').trim(),

@@ -12,49 +12,26 @@ import {
 
 import { KeyboardScrollView } from '@/components/KeyboardScrollView';
 import { MultiPhoneInput } from '@/components/MultiPhoneInput';
+import { MultiRelationInput } from '@/components/MultiRelationInput';
 
 import { Palette, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useShopData } from '@/context/ShopDataContext';
-import { RELATION_TYPE_OPTIONS, RelationType } from '@/types/khata';
+import { CustomerRelation } from '@/types/khata';
 import { confirmAction, showAlert } from '@/utils/dialogs';
 import {
   formatAadhaarGrouped,
   formatCustomerRelation,
   formatINR,
+  getAllCustomerRelations,
   getAllPhones,
   isValidAadhaarOptional,
   isValidIndianPhone,
   normalizeVillage,
-  resolveRelationType,
   sanitizeAadhaar,
   sanitizeAlternatePhones,
   sanitizeIndianPhone,
-  stripRelationPrefix,
+  sanitizeRelations,
 } from '@/utils/format';
-
-const RELATION_FIELD_META: Record<
-  RelationType,
-  { pillTitle: string; pillSub: string; inputLabel: string; placeholder: string }
-> = {
-  'S/O': {
-    pillTitle: 'S/O',
-    pillSub: 'Pitaji',
-    inputLabel: 'Pitaji ka Naam (S/O)',
-    placeholder: 'e.g., Shri Ramashankar Verma',
-  },
-  'W/O': {
-    pillTitle: 'W/O',
-    pillSub: 'Pati',
-    inputLabel: 'Pati ka Naam (W/O)',
-    placeholder: 'e.g., Shri Rajeshwar Prasad',
-  },
-  Putra: {
-    pillTitle: 'Putra',
-    pillSub: 'Beta',
-    inputLabel: 'Putra / Bete ka Naam',
-    placeholder: 'e.g., Suresh Verma',
-  },
-};
 
 export default function AddOrEditCustomerScreen() {
   const router = useRouter();
@@ -72,8 +49,7 @@ export default function AddOrEditCustomerScreen() {
 
   const [draft, setDraft] = useState<{
     name?: string;
-    relationType?: RelationType;
-    fatherName?: string;
+    relations?: CustomerRelation[];
     village?: string;
     paraMohalla?: string;
     landmark?: string;
@@ -84,10 +60,12 @@ export default function AddOrEditCustomerScreen() {
   const [saving, setSaving] = useState(false);
 
   const name = draft.name ?? existing?.name ?? '';
-  const relationType: RelationType =
-    draft.relationType ?? (existing ? resolveRelationType(existing) : 'S/O');
-  const fatherName =
-    draft.fatherName ?? (existing ? stripRelationPrefix(existing.fatherName) : '');
+  const initialRelations: CustomerRelation[] = useMemo(() => {
+    if (!existing) return [{ type: 'S/O', name: '' }];
+    const list = getAllCustomerRelations(existing);
+    return list.length > 0 ? list : [{ type: 'S/O', name: '' }];
+  }, [existing]);
+  const relations = draft.relations ?? initialRelations;
   const village = draft.village ?? existing?.village ?? '';
   const paraMohalla = draft.paraMohalla ?? existing?.paraMohalla ?? '';
   const landmark = draft.landmark ?? existing?.landmark ?? '';
@@ -136,10 +114,13 @@ export default function AddOrEditCustomerScreen() {
   const commitSave = async (cleanPhone: string) => {
     setSaving(true);
     try {
+      const cleanedRelations = sanitizeRelations(relations);
+      const primaryRel = cleanedRelations[0];
       const payload = {
         name: name.trim(),
-        relationType,
-        fatherName: stripRelationPrefix(fatherName),
+        relationType: primaryRel?.type ?? relations[0]?.type ?? 'S/O',
+        fatherName: primaryRel?.name ?? '',
+        relations: cleanedRelations,
         village: normalizeVillage(village),
         paraMohalla: paraMohalla.trim(),
         landmark: landmark.trim(),
@@ -284,40 +265,9 @@ export default function AddOrEditCustomerScreen() {
             </View>
           )}
 
-          <Text style={styles.label}>Relation Type (In teeno mein se ek chunein)</Text>
-          <View style={styles.relationRow}>
-            {RELATION_TYPE_OPTIONS.map((opt) => {
-              const active = relationType === opt;
-              const meta = RELATION_FIELD_META[opt];
-              return (
-                <Pressable
-                  key={opt}
-                  onPress={() => setDraft((d) => ({ ...d, relationType: opt }))}
-                  style={[styles.relationPill, active && styles.relationPillActive]}>
-                  <View style={[styles.radioDot, active && styles.radioDotActive]}>
-                    {active ? <View style={styles.radioInner} /> : null}
-                  </View>
-                  <View style={styles.relationLabelCol}>
-                    <Text style={[styles.relationText, active && styles.relationTextActive]}>
-                      {meta.pillTitle}
-                    </Text>
-                    <Text style={[styles.relationSub, active && styles.relationTextActive]}>
-                      {meta.pillSub}
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <Text style={styles.label}>{RELATION_FIELD_META[relationType].inputLabel}</Text>
-          <TextInput
-            value={fatherName}
-            onChangeText={(t) => setDraft((d) => ({ ...d, fatherName: t }))}
-            placeholder={RELATION_FIELD_META[relationType].placeholder}
-            placeholderTextColor={Palette.textMuted}
-            autoCapitalize="words"
-            style={styles.input}
+          <MultiRelationInput
+            relations={relations}
+            onChange={(next) => setDraft((d) => ({ ...d, relations: next }))}
           />
 
           <Text style={styles.label}>Gaon / Village *</Text>

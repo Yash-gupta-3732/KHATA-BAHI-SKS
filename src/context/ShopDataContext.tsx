@@ -68,6 +68,7 @@ import {
   buildWhatsAppUrl,
   endOfDayMs,
   formatBillRef,
+  getAllCustomerRelations,
   getAllPhones,
   getCommitmentStatus,
   isValidIndianPhone,
@@ -76,6 +77,7 @@ import {
   sanitizeAadhaar,
   sanitizeAlternatePhones,
   sanitizeIndianPhone,
+  sanitizeRelations,
   startOfDayMs,
   startOfMonthMs,
   stripRelationPrefix,
@@ -671,7 +673,8 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
 
     const result = customers.filter((c) => {
       if (q) {
-        const hay = `${c.name} ${c.fatherName} ${c.village} ${c.paraMohalla || ''} ${c.landmark || ''} ${getAllPhones(c).join(' ')} ${c.aadhaarNo || ''} ${(c.billRefs || []).join(' ')}`.toLowerCase();
+        const relNames = getAllCustomerRelations(c).map((r) => r.name).join(' ');
+        const hay = `${c.name} ${c.fatherName} ${relNames} ${c.village} ${c.paraMohalla || ''} ${c.landmark || ''} ${getAllPhones(c).join(' ')} ${c.aadhaarNo || ''} ${(c.billRefs || []).join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
 
@@ -823,14 +826,22 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
       if (isDemoMode) {
         const id = `demo-c-${Date.now()}`;
         const now = Date.now();
+        const relations = sanitizeRelations(
+          input.relations,
+          input.relationType,
+          input.fatherName
+        );
         const newCustomer: Customer = {
           id,
           name: input.name.trim(),
-          relationType: resolveRelationType({
-            relationType: input.relationType,
-            fatherName: input.fatherName,
-          }),
-          fatherName: stripRelationPrefix(input.fatherName),
+          relationType:
+            relations[0]?.type ??
+            resolveRelationType({
+              relationType: input.relationType,
+              fatherName: input.fatherName,
+            }),
+          fatherName: relations[0]?.name ?? stripRelationPrefix(input.fatherName),
+          relations,
           village: normalizeVillage(input.village),
           paraMohalla: (input.paraMohalla || '').trim(),
           landmark: (input.landmark || '').trim(),
@@ -869,21 +880,31 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           customers: prev.customers.map((c) =>
             c.id === customerId
-              ? {
-                  ...c,
-                  name: input.name.trim(),
-                  relationType: resolveRelationType({
-                    relationType: input.relationType,
-                    fatherName: input.fatherName,
-                  }),
-                  fatherName: stripRelationPrefix(input.fatherName),
-                  village: normalizeVillage(input.village),
-                  paraMohalla: (input.paraMohalla || '').trim(),
-                  landmark: (input.landmark || '').trim(),
-                  phone: sanitizeIndianPhone(input.phone),
-                  alternatePhones: sanitizeAlternatePhones(input.alternatePhones, input.phone),
-                  aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
-                }
+              ? (() => {
+                  const relations = sanitizeRelations(
+                    input.relations,
+                    input.relationType,
+                    input.fatherName
+                  );
+                  return {
+                    ...c,
+                    name: input.name.trim(),
+                    relationType:
+                      relations[0]?.type ??
+                      resolveRelationType({
+                        relationType: input.relationType,
+                        fatherName: input.fatherName,
+                      }),
+                    fatherName: relations[0]?.name ?? stripRelationPrefix(input.fatherName),
+                    relations,
+                    village: normalizeVillage(input.village),
+                    paraMohalla: (input.paraMohalla || '').trim(),
+                    landmark: (input.landmark || '').trim(),
+                    phone: sanitizeIndianPhone(input.phone),
+                    alternatePhones: sanitizeAlternatePhones(input.alternatePhones, input.phone),
+                    aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
+                  };
+                })()
               : c
           ),
         }));
@@ -1324,14 +1345,22 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
       if (isDemoMode) {
         const id = `demo-g-${Date.now()}`;
         const now = Date.now();
+        const relations = sanitizeRelations(
+          input.relations,
+          input.relationType,
+          input.fatherName
+        );
         const entry: GirviEntry = {
           id,
           customerName: input.customerName.trim(),
-          relationType: resolveRelationType({
-            relationType: input.relationType,
-            fatherName: input.fatherName,
-          }),
-          fatherName: stripRelationPrefix(input.fatherName),
+          relationType:
+            relations[0]?.type ??
+            resolveRelationType({
+              relationType: input.relationType,
+              fatherName: input.fatherName,
+            }),
+          fatherName: relations[0]?.name ?? stripRelationPrefix(input.fatherName),
+          relations,
           village: normalizeVillage(input.village),
           paraMohalla: (input.paraMohalla || '').trim(),
           landmark: (input.landmark || '').trim(),
@@ -1374,34 +1403,44 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         setDemoGirvi((prev) =>
           prev.map((g) =>
             g.id === girviId
-              ? {
-                  ...g,
-                  customerName: input.customerName.trim(),
-                  relationType: resolveRelationType({
-                    relationType: input.relationType,
-                    fatherName: input.fatherName,
-                  }),
-                  fatherName: stripRelationPrefix(input.fatherName),
-                  village: normalizeVillage(input.village),
-                  paraMohalla: (input.paraMohalla || '').trim(),
-                  landmark: (input.landmark || '').trim(),
-                  phone: sanitizeIndianPhone(input.phone),
-                  alternatePhones: sanitizeAlternatePhones(input.alternatePhones, input.phone),
-                  aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
-                  packetNo: (input.packetNo || '').trim(),
-                  itemName: input.itemName.trim(),
-                  metal: input.metal,
-                  purity: (input.purity || '').trim(),
-                  weightGrams: input.weightGrams,
-                  principalAmount: input.principalAmount,
-                  interestRateMonthly: input.interestRateMonthly,
-                  girviDate: input.girviDate,
-                  commitmentDate: input.commitmentDate ?? null,
-                  commitmentNote: input.commitmentDate ? (input.commitmentNote || '').trim() : '',
-                  notes: input.notes.trim(),
-                  hardCopyAdded: Boolean(input.hardCopyAdded ?? false),
-                  updatedAt: Date.now(),
-                }
+              ? (() => {
+                  const relations = sanitizeRelations(
+                    input.relations,
+                    input.relationType,
+                    input.fatherName
+                  );
+                  return {
+                    ...g,
+                    customerName: input.customerName.trim(),
+                    relationType:
+                      relations[0]?.type ??
+                      resolveRelationType({
+                        relationType: input.relationType,
+                        fatherName: input.fatherName,
+                      }),
+                    fatherName: relations[0]?.name ?? stripRelationPrefix(input.fatherName),
+                    relations,
+                    village: normalizeVillage(input.village),
+                    paraMohalla: (input.paraMohalla || '').trim(),
+                    landmark: (input.landmark || '').trim(),
+                    phone: sanitizeIndianPhone(input.phone),
+                    alternatePhones: sanitizeAlternatePhones(input.alternatePhones, input.phone),
+                    aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
+                    packetNo: (input.packetNo || '').trim(),
+                    itemName: input.itemName.trim(),
+                    metal: input.metal,
+                    purity: (input.purity || '').trim(),
+                    weightGrams: input.weightGrams,
+                    principalAmount: input.principalAmount,
+                    interestRateMonthly: input.interestRateMonthly,
+                    girviDate: input.girviDate,
+                    commitmentDate: input.commitmentDate ?? null,
+                    commitmentNote: input.commitmentDate ? (input.commitmentNote || '').trim() : '',
+                    notes: input.notes.trim(),
+                    hardCopyAdded: Boolean(input.hardCopyAdded ?? false),
+                    updatedAt: Date.now(),
+                  };
+                })()
               : g
           )
         );

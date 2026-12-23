@@ -21,6 +21,7 @@ import {
 } from '@/services/offlineCache';
 import {
   Customer,
+  CustomerRelation,
   DEFAULT_SHOP_PROFILE,
   JamaPayment,
   MetalPurity,
@@ -39,6 +40,7 @@ import {
   sanitizeAadhaar,
   sanitizeAlternatePhones,
   sanitizeIndianPhone,
+  sanitizeRelations,
   stripRelationPrefix,
   toEpochMs,
 } from '@/utils/format';
@@ -53,6 +55,7 @@ export interface CustomerInput {
   name: string;
   relationType?: RelationType;
   fatherName: string;
+  relations?: CustomerRelation[];
   village: string;
   paraMohalla?: string;
   landmark?: string;
@@ -183,16 +186,24 @@ function mapCustomerDoc(id: string, data: Record<string, unknown>): Customer {
   );
   const rawFather = String(data.fatherName ?? '');
   const rawRel =
-    data.relationType === 'W/O' || data.relationType === 'Putra' || data.relationType === 'S/O'
+    data.relationType === 'W/O' ||
+    data.relationType === 'D/O' ||
+    data.relationType === 'Putra' ||
+    data.relationType === 'S/O'
       ? data.relationType
       : undefined;
   const relationType = resolveRelationType({ relationType: rawRel, fatherName: rawFather });
+  const rawRelations = Array.isArray(data.relations)
+    ? (data.relations as CustomerRelation[])
+    : undefined;
+  const relations = sanitizeRelations(rawRelations, relationType, rawFather);
   const cleanPhone = sanitizeIndianPhone(String(data.phone ?? ''));
   return {
     id,
     name: String(data.name ?? ''),
-    relationType,
-    fatherName: stripRelationPrefix(rawFather),
+    relationType: relations[0]?.type ?? relationType,
+    fatherName: relations[0]?.name ?? stripRelationPrefix(rawFather),
+    relations,
     village: normalizeVillage(String(data.village ?? '')),
     paraMohalla: data.paraMohalla ? String(data.paraMohalla).trim() : '',
     landmark: data.landmark ? String(data.landmark).trim() : '',
@@ -433,15 +444,24 @@ export function subscribeCustomerPayments(
 export async function createCustomer(uid: string, input: CustomerInput): Promise<string> {
   const newRef = doc(customersCollectionRef(uid));
   const now = Timestamp.now();
-  const cleanFather = stripRelationPrefix(input.fatherName);
-  const relationType = resolveRelationType({
-    relationType: input.relationType,
-    fatherName: input.fatherName,
-  });
+  const relations = sanitizeRelations(
+    input.relations,
+    input.relationType,
+    input.fatherName
+  );
+  const primaryRel = relations[0];
+  const cleanFather = primaryRel ? primaryRel.name : stripRelationPrefix(input.fatherName);
+  const relationType = primaryRel
+    ? primaryRel.type
+    : resolveRelationType({
+        relationType: input.relationType,
+        fatherName: input.fatherName,
+      });
   await setDoc(newRef, {
     name: input.name.trim(),
     relationType,
     fatherName: cleanFather,
+    relations,
     village: normalizeVillage(input.village),
     paraMohalla: (input.paraMohalla || '').trim(),
     landmark: (input.landmark || '').trim(),
@@ -468,15 +488,24 @@ export async function updateCustomerInfo(
   customerId: string,
   input: CustomerInput
 ): Promise<void> {
-  const cleanFather = stripRelationPrefix(input.fatherName);
-  const relationType = resolveRelationType({
-    relationType: input.relationType,
-    fatherName: input.fatherName,
-  });
+  const relations = sanitizeRelations(
+    input.relations,
+    input.relationType,
+    input.fatherName
+  );
+  const primaryRel = relations[0];
+  const cleanFather = primaryRel ? primaryRel.name : stripRelationPrefix(input.fatherName);
+  const relationType = primaryRel
+    ? primaryRel.type
+    : resolveRelationType({
+        relationType: input.relationType,
+        fatherName: input.fatherName,
+      });
   await updateDoc(customerDocRef(uid, customerId), {
     name: input.name.trim(),
     relationType,
     fatherName: cleanFather,
+    relations,
     village: normalizeVillage(input.village),
     paraMohalla: (input.paraMohalla || '').trim(),
     landmark: (input.landmark || '').trim(),

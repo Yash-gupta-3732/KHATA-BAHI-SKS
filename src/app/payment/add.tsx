@@ -22,6 +22,7 @@ import {
   formatCustomerRelation,
   formatDateDDMMMYYYY,
   formatINR,
+  getAllCustomerRelations,
   getAllPhones,
   parsePositiveNumber,
 } from '@/utils/format';
@@ -59,7 +60,7 @@ export default function AddOrEditPaymentScreen() {
     return customers
       .filter((c) => {
         if (!q) return c.balanceDue > 0 || customers.length <= 15;
-        return `${c.name} ${c.fatherName} ${c.village} ${c.paraMohalla || ''} ${c.landmark || ''} ${getAllPhones(c).join(' ')} ${(c.billRefs || []).join(' ')}`
+        return `${c.name} ${c.fatherName} ${getAllCustomerRelations(c).map((r) => r.name).join(' ')} ${c.village} ${c.paraMohalla || ''} ${c.landmark || ''} ${getAllPhones(c).join(' ')} ${(c.billRefs || []).join(' ')}`
           .toLowerCase()
           .includes(q);
       })

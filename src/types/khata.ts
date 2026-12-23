@@ -1,10 +1,15 @@
 export type MetalPurity = '22K Gold' | '18K Gold' | '24K Gold' | 'Silver' | 'Other';
 
-export type RelationType = 'S/O' | 'W/O' | 'Putra';
+export type RelationType = 'S/O' | 'W/O' | 'D/O' | 'Putra';
+
+export interface CustomerRelation {
+  type: RelationType;
+  name: string;
+}
 
 export type PaymentMode = 'Cash' | 'UPI' | 'Bank Transfer' | 'Old Gold Adjustment';
 
-export const RELATION_TYPE_OPTIONS: RelationType[] = ['S/O', 'W/O', 'Putra'];
+export const RELATION_TYPE_OPTIONS: RelationType[] = ['S/O', 'W/O', 'D/O', 'Putra'];
 
 export const METAL_PURITY_OPTIONS: MetalPurity[] = [
   '22K Gold',
@@ -64,6 +69,7 @@ export interface Customer {
   name: string;
   relationType?: RelationType;
   fatherName: string;
+  relations?: CustomerRelation[];
   village: string;
   paraMohalla?: string;
   landmark?: string;
@@ -182,6 +188,7 @@ export interface GirviEntry {
   customerName: string;
   relationType?: RelationType;
   fatherName: string;
+  relations?: CustomerRelation[];
   village: string;
   paraMohalla?: string;
   landmark?: string;

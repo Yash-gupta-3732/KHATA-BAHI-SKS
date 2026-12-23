@@ -19,6 +19,7 @@ import {
   formatCustomerRelation,
   formatDateDDMMMYYYY,
   formatINR,
+  getAllCustomerRelations,
   getAllPhones,
   getCommitmentStatus,
 } from '@/utils/format';
@@ -48,7 +49,7 @@ export default function GirviScreen() {
       if (statusTab === 'COPY_PENDING' && g.hardCopyAdded) return false;
       if (metalFilter !== 'ALL' && g.metal !== metalFilter) return false;
       if (q) {
-        const hay = `${g.customerName} ${g.fatherName} ${g.village} ${g.paraMohalla || ''} ${g.landmark || ''} ${getAllPhones(g).join(' ')} ${g.aadhaarNo || ''} ${g.packetNo || ''} ${g.itemName}`.toLowerCase();
+        const hay = `${g.customerName} ${g.fatherName} ${getAllCustomerRelations(g).map((r) => r.name).join(' ')} ${g.village} ${g.paraMohalla || ''} ${g.landmark || ''} ${getAllPhones(g).join(' ')} ${g.aadhaarNo || ''} ${g.packetNo || ''} ${g.itemName}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;

@@ -14,16 +14,16 @@ import {
 import { DateField } from '@/components/DateField';
 import { KeyboardScrollView } from '@/components/KeyboardScrollView';
 import { MultiPhoneInput } from '@/components/MultiPhoneInput';
+import { MultiRelationInput } from '@/components/MultiRelationInput';
 import { Palette, Radii, Shadows, Spacing } from '@/constants/theme';
 import { useShopData } from '@/context/ShopDataContext';
 import {
   Customer,
+  CustomerRelation,
   GIRVI_METAL_OPTIONS,
   GIRVI_RATE_PRESETS,
   GirviMetal,
   JEWELLERY_ITEM_SUGGESTIONS,
-  RELATION_TYPE_OPTIONS,
-  RelationType,
 } from '@/types/khata';
 import { showAlert } from '@/utils/dialogs';
 import {
@@ -31,12 +31,14 @@ import {
   formatAadhaarGrouped,
   formatDateDDMMMYYYY,
   formatINR,
+  getAllCustomerRelations,
   isValidAadhaarOptional,
   isValidIndianPhone,
   parsePositiveNumber,
   sanitizeAadhaar,
   sanitizeAlternatePhones,
   sanitizeIndianPhone,
+  sanitizeRelations,
 } from '@/utils/format';
 
 export default function AddOrEditGirviScreen() {
@@ -58,10 +60,11 @@ export default function AddOrEditGirviScreen() {
   const isEditing = Boolean(editId && existing);
 
   const [customerName, setCustomerName] = useState(existing?.customerName ?? '');
-  const [relationType, setRelationType] = useState<RelationType>(
-    existing?.relationType ?? 'S/O'
-  );
-  const [fatherName, setFatherName] = useState(existing?.fatherName ?? '');
+  const [relations, setRelations] = useState<CustomerRelation[]>(() => {
+    if (!existing) return [{ type: 'S/O', name: '' }];
+    const list = getAllCustomerRelations(existing);
+    return list.length > 0 ? list : [{ type: 'S/O', name: '' }];
+  });
   const [village, setVillage] = useState(existing?.village ?? '');
   const [paraMohalla, setParaMohalla] = useState(existing?.paraMohalla ?? '');
   const [landmark, setLandmark] = useState(existing?.landmark ?? '');
@@ -123,8 +126,8 @@ export default function AddOrEditGirviScreen() {
 
   const applyExistingCustomer = (c: Customer) => {
     setCustomerName(c.name);
-    setRelationType(c.relationType ?? 'S/O');
-    setFatherName(c.fatherName);
+    const rels = getAllCustomerRelations(c);
+    setRelations(rels.length > 0 ? rels : [{ type: 'S/O', name: '' }]);
     setVillage(c.village);
     setParaMohalla(c.paraMohalla || '');
     setLandmark(c.landmark || '');
@@ -132,13 +135,6 @@ export default function AddOrEditGirviScreen() {
     setAlternatePhones(c.alternatePhones ?? []);
     setAadhaarNo(c.aadhaarNo || '');
   };
-
-  const relationLabel =
-    relationType === 'W/O'
-      ? 'Pati ka Naam (W/O)'
-      : relationType === 'Putra'
-      ? 'Bete ka Naam (Putra)'
-      : 'Pitaji ka Naam (S/O)';
 
   const handleSave = async () => {
     if (!customerName.trim()) {
@@ -177,12 +173,15 @@ export default function AddOrEditGirviScreen() {
     }
 
     const wVal = weightText.trim() ? parsePositiveNumber(weightText) : null;
+    const cleanedRelations = sanitizeRelations(relations);
+    const primaryRel = cleanedRelations[0];
     setSaving(true);
     try {
       const payload = {
         customerName: customerName.trim(),
-        relationType,
-        fatherName: fatherName.trim(),
+        relationType: primaryRel?.type ?? relations[0]?.type ?? 'S/O',
+        fatherName: primaryRel?.name ?? '',
+        relations: cleanedRelations,
         village: village.trim(),
         paraMohalla: paraMohalla.trim(),
         landmark: landmark.trim(),
@@ -256,31 +255,7 @@ export default function AddOrEditGirviScreen() {
             </View>
           )}
 
-          <Text style={styles.label}>Relation Type</Text>
-          <View style={styles.chipRow}>
-            {RELATION_TYPE_OPTIONS.map((rel) => {
-              const active = relationType === rel;
-              return (
-                <Pressable
-                  key={rel}
-                  onPress={() => setRelationType(rel)}
-                  style={[styles.chip, active && styles.chipActive]}>
-                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                    {rel === 'Putra' ? 'Putra (Beta)' : rel}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <Text style={styles.label}>{relationLabel}</Text>
-          <TextInput
-            value={fatherName}
-            onChangeText={setFatherName}
-            placeholder={`Enter ${relationLabel}`}
-            placeholderTextColor={Palette.textMuted}
-            style={styles.input}
-          />
+          <MultiRelationInput relations={relations} onChange={setRelations} />
 
           <Text style={styles.label}>Gaon / Village</Text>
           <TextInput
