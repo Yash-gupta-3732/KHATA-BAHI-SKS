@@ -98,6 +98,14 @@ function RootNavigator() {
         name="payment/add"
         options={{ title: 'Paisa Jama (Installment)', presentation: 'modal' }}
       />
+      <Stack.Screen
+        name="girvi/new"
+        options={{ title: 'Naya Girvi Entry', presentation: 'modal' }}
+      />
+      <Stack.Screen
+        name="girvi/[id]"
+        options={{ title: 'Girvi Detail', headerBackTitle: 'Back' }}
+      />
     </Stack>
   );
 }

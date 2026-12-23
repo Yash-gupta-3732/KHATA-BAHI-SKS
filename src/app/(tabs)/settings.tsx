@@ -19,6 +19,7 @@ import { useShopData } from '@/context/ShopDataContext';
 import {
   exportCustomersCsvBackup,
   exportFullLedgerCsvBackup,
+  exportGirviCsvBackup,
   generateAndShareMarketPdf,
 } from '@/services/exportService';
 import { checkAndPromptForOtaUpdate, getInstalledUpdateSummary } from '@/services/otaUpdateService';
@@ -40,6 +41,7 @@ export default function SettingsScreen() {
   const { isDemoMode, isPinEnabled, enablePin, disablePin, lockAppNow, signOut } = useAuth();
   const {
     customers,
+    girviEntries,
     villageSummaries,
     shopProfile,
     saveShopSettings,
@@ -113,6 +115,17 @@ export default function SettingsScreen() {
       await generateAndShareMarketPdf(customers, villageSummaries, shopProfile);
     } catch (err) {
       showAlert('PDF Error', err instanceof Error ? err.message : 'PDF export failed');
+    } finally {
+      setExportingType(null);
+    }
+  };
+
+  const handleExportGirviCsv = async () => {
+    setExportingType('girvi_csv');
+    try {
+      await exportGirviCsvBackup(girviEntries);
+    } catch (err) {
+      showAlert('Export Error', err instanceof Error ? err.message : 'Girvi CSV export failed');
     } finally {
       setExportingType(null);
     }
@@ -230,6 +243,28 @@ export default function SettingsScreen() {
             <Text style={styles.actionSub}>Gaon-wise summary + full customer register</Text>
           </View>
           {exportingType === 'market_pdf' ? (
+            <ActivityIndicator color={Palette.maroon} />
+          ) : (
+            <Ionicons name="share-outline" size={20} color={Palette.maroon} />
+          )}
+        </Pressable>
+
+        <View style={styles.divider} />
+
+        <Pressable
+          onPress={() => void handleExportGirviCsv()}
+          disabled={Boolean(exportingType)}
+          style={styles.actionRow}>
+          <View style={[styles.iconBox, { backgroundColor: Palette.warningTint }]}>
+            <Ionicons name="shield-checkmark-outline" size={20} color={Palette.warning} />
+          </View>
+          <View style={styles.actionMid}>
+            <Text style={styles.actionTitle}>Girvi Khata CSV Backup</Text>
+            <Text style={styles.actionSub}>
+              {girviEntries.length} girvi entries with simple interest & release status
+            </Text>
+          </View>
+          {exportingType === 'girvi_csv' ? (
             <ActivityIndicator color={Palette.maroon} />
           ) : (
             <Ionicons name="share-outline" size={20} color={Palette.maroon} />

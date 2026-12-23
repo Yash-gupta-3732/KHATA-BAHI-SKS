@@ -35,10 +35,26 @@ import {
   updateJamaPayment,
   updateSaleTransaction,
 } from '@/services/khataService';
-import { readCachedCustomers, readCachedShopProfile } from '@/services/offlineCache';
+import {
+  GirviInput,
+  GirviReleaseInput,
+  createGirviEntry,
+  deleteGirviEntry,
+  reopenGirviEntry,
+  releaseGirviEntry,
+  setGirviHardCopyAdded,
+  subscribeGirviEntries,
+  updateGirviEntry,
+} from '@/services/girviService';
+import {
+  readCachedCustomers,
+  readCachedGirvi,
+  readCachedShopProfile,
+} from '@/services/offlineCache';
 import {
   Customer,
   DEFAULT_SHOP_PROFILE,
+  GirviEntry,
   JamaPayment,
   KhataFilterState,
   PendingHardCopyEntry,
@@ -61,6 +77,7 @@ import {
   startOfMonthMs,
   stripRelationPrefix,
 } from '@/utils/format';
+import { buildGirviWhatsAppText, calculateGirviInterest } from '@/utils/girvi';
 import {
   computeCustomerTotalsFromLedger,
   computePerBillLiveStatus,
@@ -261,8 +278,116 @@ function buildInitialDemoData(): {
   };
 }
 
+function buildInitialDemoGirvi(): GirviEntry[] {
+  const now = Date.now();
+  const day = 86_400_000;
+  return [
+    {
+      id: 'demo-g1',
+      customerName: 'Mohan Lal Sahu',
+      relationType: 'S/O',
+      fatherName: 'Shri Bholaram Sahu',
+      village: 'Ramnagar',
+      paraMohalla: 'Bazaar Para',
+      landmark: 'Talab ke paas',
+      phone: '9826012345',
+      packetNo: 'G-101',
+      itemName: 'Gold Chain',
+      metal: 'Gold',
+      purity: '22K',
+      weightGrams: 12.5,
+      principalAmount: 45000,
+      interestRateMonthly: 2,
+      girviDate: now - 75 * day,
+      commitmentDate: now + 5 * day,
+      commitmentNote: 'Agle hafte chhudayenge',
+      notes: 'Packet locker 1',
+      hardCopyAdded: false,
+      status: 'ACTIVE',
+      releaseDate: null,
+      releaseInterestAmount: null,
+      releaseTotalPaid: null,
+      releaseMode: null,
+      releaseNotes: '',
+      createdAt: now - 75 * day,
+      updatedAt: now - 75 * day,
+    },
+    {
+      id: 'demo-g2',
+      customerName: 'Kavita Bai',
+      relationType: 'W/O',
+      fatherName: 'Dinesh Verma',
+      village: 'Bishunpur',
+      paraMohalla: 'School Para',
+      landmark: '',
+      phone: '9425511223',
+      packetNo: 'G-102',
+      itemName: 'Silver Payal (1 Jodi)',
+      metal: 'Silver',
+      purity: 'Silver',
+      weightGrams: 250,
+      principalAmount: 10000,
+      interestRateMonthly: 3,
+      girviDate: now - 40 * day,
+      commitmentDate: null,
+      commitmentNote: '',
+      notes: '',
+      hardCopyAdded: true,
+      status: 'ACTIVE',
+      releaseDate: null,
+      releaseInterestAmount: null,
+      releaseTotalPaid: null,
+      releaseMode: null,
+      releaseNotes: '',
+      createdAt: now - 40 * day,
+      updatedAt: now - 40 * day,
+    },
+    {
+      id: 'demo-g3',
+      customerName: 'Suresh Tiwari',
+      relationType: 'S/O',
+      fatherName: 'Shri Ramnaresh Tiwari',
+      village: 'Ramnagar',
+      paraMohalla: '',
+      landmark: '',
+      phone: '9981122334',
+      packetNo: 'G-095',
+      itemName: 'Gold Ring',
+      metal: 'Gold',
+      purity: '22K',
+      weightGrams: 4.2,
+      principalAmount: 15000,
+      interestRateMonthly: 2,
+      girviDate: now - 90 * day,
+      commitmentDate: null,
+      commitmentNote: '',
+      notes: '',
+      hardCopyAdded: true,
+      status: 'RELEASED',
+      releaseDate: now - 5 * day,
+      releaseInterestAmount: 850,
+      releaseTotalPaid: 15850,
+      releaseMode: 'Cash',
+      releaseNotes: 'Full cash settled',
+      createdAt: now - 90 * day,
+      updatedAt: now - 5 * day,
+    },
+  ];
+}
+
+export interface GirviSummary {
+  activeCount: number;
+  releasedCount: number;
+  totalActivePrincipal: number;
+  totalActiveInterest: number;
+  totalActivePayable: number;
+  pendingHardCopyCount: number;
+}
+
 interface ShopDataContextValue {
   customers: Customer[];
+  girviEntries: GirviEntry[];
+  girviSummary: GirviSummary;
   shopProfile: ShopProfile;
   isLoadingData: boolean;
   syncError: string | null;
@@ -311,6 +436,17 @@ interface ShopDataContextValue {
     customer: Customer,
     options?: { latestItemOverride?: string; onMissingPhone?: () => void }
   ) => Promise<void>;
+  // Girvi Operations
+  addGirvi: (input: GirviInput) => Promise<string>;
+  editGirvi: (girviId: string, input: GirviInput) => Promise<void>;
+  releaseGirvi: (girviId: string, input: GirviReleaseInput) => Promise<void>;
+  reopenGirvi: (girviId: string) => Promise<void>;
+  toggleGirviHardCopy: (girviId: string, added: boolean) => Promise<void>;
+  removeGirvi: (girviId: string) => Promise<void>;
+  sendGirviWhatsAppReminder: (
+    entry: GirviEntry,
+    options?: { onMissingPhone?: () => void }
+  ) => Promise<void>;
 }
 
 const ShopDataContext = createContext<ShopDataContextValue | null>(null);
@@ -318,6 +454,7 @@ const ShopDataContext = createContext<ShopDataContextValue | null>(null);
 export function ShopDataProvider({ children }: { children: React.ReactNode }) {
   const { uid, isDemoMode } = useAuth();
   const [customersState, setCustomersState] = useState<Customer[]>([]);
+  const [girviState, setGirviState] = useState<GirviEntry[]>([]);
   const [shopProfileState, setShopProfileState] = useState<ShopProfile>(DEFAULT_SHOP_PROFILE);
   const [isLoadingState, setIsLoadingState] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -326,11 +463,17 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
 
   // Local state store used only in Demo Preview mode
   const [demoStore, setDemoStore] = useState(buildInitialDemoData);
+  const [demoGirvi, setDemoGirvi] = useState<GirviEntry[]>(buildInitialDemoGirvi);
 
   const customers = useMemo(() => {
     if (!uid) return [];
     return isDemoMode ? demoStore.customers : customersState;
   }, [uid, isDemoMode, demoStore.customers, customersState]);
+
+  const girviEntries = useMemo(() => {
+    if (!uid) return [];
+    return isDemoMode ? demoGirvi : girviState;
+  }, [uid, isDemoMode, demoGirvi, girviState]);
 
   const shopProfile = uid ? shopProfileState : DEFAULT_SHOP_PROFILE;
   const isLoadingData = uid && !isDemoMode ? isLoadingState : false;
@@ -342,13 +485,16 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
 
     let isMounted = true;
 
-    void Promise.all([readCachedCustomers(uid), readCachedShopProfile(uid)]).then(
-      ([cachedCust, cachedProfile]) => {
-        if (!isMounted) return;
-        if (cachedCust) setCustomersState(cachedCust);
-        setShopProfileState(cachedProfile);
-      }
-    );
+    void Promise.all([
+      readCachedCustomers(uid),
+      readCachedGirvi(uid),
+      readCachedShopProfile(uid),
+    ]).then(([cachedCust, cachedGirvi, cachedProfile]) => {
+      if (!isMounted) return;
+      if (cachedCust) setCustomersState(cachedCust);
+      if (cachedGirvi) setGirviState(cachedGirvi);
+      setShopProfileState(cachedProfile);
+    });
 
     const unsubCust = subscribeCustomers(
       uid,
@@ -362,6 +508,17 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         if (!isMounted) return;
         setSyncError(err.message);
         setIsLoadingState(false);
+      }
+    );
+
+    const unsubGirvi = subscribeGirviEntries(
+      uid,
+      (list) => {
+        if (!isMounted) return;
+        setGirviState(list);
+      },
+      () => {
+        // Non-fatal; offline cache remains visible
       }
     );
 
@@ -379,6 +536,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
     return () => {
       isMounted = false;
       unsubCust();
+      unsubGirvi();
       unsubProfile();
     };
   }, [uid, isDemoMode]);
@@ -423,6 +581,40 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
     () => customers.some((c) => c.pendingHardCopyCount === undefined),
     [customers]
   );
+
+  const girviSummary = useMemo<GirviSummary>(() => {
+    let activeCount = 0;
+    let releasedCount = 0;
+    let totalActivePrincipal = 0;
+    let totalActiveInterest = 0;
+    let pendingHardCopyCount = 0;
+
+    for (const g of girviEntries) {
+      if (!g.hardCopyAdded) pendingHardCopyCount += 1;
+      if (g.status === 'ACTIVE') {
+        activeCount += 1;
+        totalActivePrincipal += g.principalAmount;
+        const calc = calculateGirviInterest(
+          g.principalAmount,
+          g.interestRateMonthly,
+          g.girviDate,
+          anchorNowMs
+        );
+        totalActiveInterest += calc.interestAmount;
+      } else {
+        releasedCount += 1;
+      }
+    }
+
+    return {
+      activeCount,
+      releasedCount,
+      totalActivePrincipal: Math.round(totalActivePrincipal),
+      totalActiveInterest: Math.round(totalActiveInterest),
+      totalActivePayable: Math.round(totalActivePrincipal + totalActiveInterest),
+      pendingHardCopyCount,
+    };
+  }, [girviEntries, anchorNowMs]);
 
   const villageSummaries = useMemo<VillageSummary[]>(() => {
     const map = new Map<string, VillageSummary>();
@@ -1109,10 +1301,208 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
     [shopProfile]
   );
 
+  const addGirvi = useCallback(
+    async (input: GirviInput) => {
+      if (!uid) throw new Error('Not signed in');
+      if (isDemoMode) {
+        const id = `demo-g-${Date.now()}`;
+        const now = Date.now();
+        const entry: GirviEntry = {
+          id,
+          customerName: input.customerName.trim(),
+          relationType: resolveRelationType({
+            relationType: input.relationType,
+            fatherName: input.fatherName,
+          }),
+          fatherName: stripRelationPrefix(input.fatherName),
+          village: normalizeVillage(input.village),
+          paraMohalla: (input.paraMohalla || '').trim(),
+          landmark: (input.landmark || '').trim(),
+          phone: sanitizeIndianPhone(input.phone),
+          packetNo: (input.packetNo || '').trim(),
+          itemName: input.itemName.trim(),
+          metal: input.metal,
+          purity: (input.purity || '').trim(),
+          weightGrams: input.weightGrams,
+          principalAmount: input.principalAmount,
+          interestRateMonthly: input.interestRateMonthly,
+          girviDate: input.girviDate,
+          commitmentDate: input.commitmentDate ?? null,
+          commitmentNote: input.commitmentDate ? (input.commitmentNote || '').trim() : '',
+          notes: input.notes.trim(),
+          hardCopyAdded: Boolean(input.hardCopyAdded ?? false),
+          status: 'ACTIVE',
+          releaseDate: null,
+          releaseInterestAmount: null,
+          releaseTotalPaid: null,
+          releaseMode: null,
+          releaseNotes: '',
+          createdAt: now,
+          updatedAt: now,
+        };
+        setDemoGirvi((prev) => [entry, ...prev]);
+        return id;
+      }
+      return createGirviEntry(uid, input);
+    },
+    [uid, isDemoMode]
+  );
+
+  const editGirvi = useCallback(
+    async (girviId: string, input: GirviInput) => {
+      if (!uid) throw new Error('Not signed in');
+      if (isDemoMode) {
+        setDemoGirvi((prev) =>
+          prev.map((g) =>
+            g.id === girviId
+              ? {
+                  ...g,
+                  customerName: input.customerName.trim(),
+                  relationType: resolveRelationType({
+                    relationType: input.relationType,
+                    fatherName: input.fatherName,
+                  }),
+                  fatherName: stripRelationPrefix(input.fatherName),
+                  village: normalizeVillage(input.village),
+                  paraMohalla: (input.paraMohalla || '').trim(),
+                  landmark: (input.landmark || '').trim(),
+                  phone: sanitizeIndianPhone(input.phone),
+                  packetNo: (input.packetNo || '').trim(),
+                  itemName: input.itemName.trim(),
+                  metal: input.metal,
+                  purity: (input.purity || '').trim(),
+                  weightGrams: input.weightGrams,
+                  principalAmount: input.principalAmount,
+                  interestRateMonthly: input.interestRateMonthly,
+                  girviDate: input.girviDate,
+                  commitmentDate: input.commitmentDate ?? null,
+                  commitmentNote: input.commitmentDate ? (input.commitmentNote || '').trim() : '',
+                  notes: input.notes.trim(),
+                  hardCopyAdded: Boolean(input.hardCopyAdded ?? false),
+                  updatedAt: Date.now(),
+                }
+              : g
+          )
+        );
+        return;
+      }
+      await updateGirviEntry(uid, girviId, input);
+    },
+    [uid, isDemoMode]
+  );
+
+  const releaseGirvi = useCallback(
+    async (girviId: string, input: GirviReleaseInput) => {
+      if (!uid) throw new Error('Not signed in');
+      if (isDemoMode) {
+        setDemoGirvi((prev) =>
+          prev.map((g) =>
+            g.id === girviId
+              ? {
+                  ...g,
+                  status: 'RELEASED',
+                  releaseDate: input.releaseDate,
+                  releaseInterestAmount: input.releaseInterestAmount,
+                  releaseTotalPaid: input.releaseTotalPaid,
+                  releaseMode: input.releaseMode,
+                  releaseNotes: (input.releaseNotes || '').trim(),
+                  hardCopyAdded:
+                    input.hardCopyAdded !== undefined
+                      ? Boolean(input.hardCopyAdded)
+                      : g.hardCopyAdded,
+                  updatedAt: Date.now(),
+                }
+              : g
+          )
+        );
+        return;
+      }
+      await releaseGirviEntry(uid, girviId, input);
+    },
+    [uid, isDemoMode]
+  );
+
+  const reopenGirvi = useCallback(
+    async (girviId: string) => {
+      if (!uid) throw new Error('Not signed in');
+      if (isDemoMode) {
+        setDemoGirvi((prev) =>
+          prev.map((g) =>
+            g.id === girviId
+              ? {
+                  ...g,
+                  status: 'ACTIVE',
+                  releaseDate: null,
+                  releaseInterestAmount: null,
+                  releaseTotalPaid: null,
+                  releaseMode: null,
+                  releaseNotes: '',
+                  updatedAt: Date.now(),
+                }
+              : g
+          )
+        );
+        return;
+      }
+      await reopenGirviEntry(uid, girviId);
+    },
+    [uid, isDemoMode]
+  );
+
+  const toggleGirviHardCopy = useCallback(
+    async (girviId: string, added: boolean) => {
+      if (!uid) throw new Error('Not signed in');
+      if (isDemoMode) {
+        setDemoGirvi((prev) =>
+          prev.map((g) =>
+            g.id === girviId ? { ...g, hardCopyAdded: added, updatedAt: Date.now() } : g
+          )
+        );
+        return;
+      }
+      await setGirviHardCopyAdded(uid, girviId, added);
+    },
+    [uid, isDemoMode]
+  );
+
+  const removeGirvi = useCallback(
+    async (girviId: string) => {
+      if (!uid) throw new Error('Not signed in');
+      if (isDemoMode) {
+        setDemoGirvi((prev) => prev.filter((g) => g.id !== girviId));
+        return;
+      }
+      await deleteGirviEntry(uid, girviId);
+    },
+    [uid, isDemoMode]
+  );
+
+  const sendGirviWhatsAppReminder = useCallback(
+    async (entry: GirviEntry, options?: { onMissingPhone?: () => void }) => {
+      if (!isValidIndianPhone(entry.phone)) {
+        if (options?.onMissingPhone) {
+          options.onMissingPhone();
+        } else {
+          showAlert(
+            'Phone Number Missing',
+            `${entry.customerName} ji ka 10-digit mobile number save karein WhatsApp slip bhejne ke liye.`
+          );
+        }
+        return;
+      }
+      const message = buildGirviWhatsAppText(entry, shopProfile);
+      const url = buildWhatsAppUrl(entry.phone, message);
+      await Linking.openURL(url);
+    },
+    [shopProfile]
+  );
+
   return (
     <ShopDataContext.Provider
       value={{
         customers,
+        girviEntries,
+        girviSummary,
         shopProfile,
         isLoadingData,
         syncError,
@@ -1146,6 +1536,13 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         subscribeLedgerForCustomer,
         getAllBackupData,
         sendWhatsAppReminder,
+        addGirvi,
+        editGirvi,
+        releaseGirvi,
+        reopenGirvi,
+        toggleGirviHardCopy,
+        removeGirvi,
+        sendGirviWhatsAppReminder,
       }}>
       {children}
     </ShopDataContext.Provider>

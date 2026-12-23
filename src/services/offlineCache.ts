@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   Customer,
   DEFAULT_SHOP_PROFILE,
+  GirviEntry,
   JamaPayment,
   SaleTransaction,
   ShopProfile,
@@ -10,6 +11,7 @@ import {
 
 const keys = {
   customers: (uid: string) => `khata_bahi:customers:${uid}`,
+  girvi: (uid: string) => `khata_bahi:girvi:${uid}`,
   shopProfile: (uid: string) => `khata_bahi:shopProfile:${uid}`,
   ledger: (uid: string, customerId: string) => `khata_bahi:ledger:${uid}:${customerId}`,
 };
@@ -28,6 +30,25 @@ export async function readCachedCustomers(uid: string): Promise<Customer[] | nul
 export async function writeCachedCustomers(uid: string, customers: Customer[]): Promise<void> {
   try {
     await AsyncStorage.setItem(keys.customers(uid), JSON.stringify(customers));
+  } catch {
+    // Ignore storage quota errors silently
+  }
+}
+
+export async function readCachedGirvi(uid: string): Promise<GirviEntry[] | null> {
+  try {
+    const raw = await AsyncStorage.getItem(keys.girvi(uid));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as GirviEntry[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function writeCachedGirvi(uid: string, entries: GirviEntry[]): Promise<void> {
+  try {
+    await AsyncStorage.setItem(keys.girvi(uid), JSON.stringify(entries));
   } catch {
     // Ignore storage quota errors silently
   }

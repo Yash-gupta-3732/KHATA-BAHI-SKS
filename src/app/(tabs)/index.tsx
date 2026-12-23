@@ -30,6 +30,7 @@ export default function DashboardScreen() {
     totalMarketBaaki,
     totalJamaCollected,
     activeUdhaarCount,
+    girviSummary,
     commitmentReminders,
     totalPendingHardCopyCount,
     hasUnsyncedHardCopyDocs,
@@ -169,6 +170,32 @@ export default function DashboardScreen() {
             </Pressable>
           </View>
         </View>
+
+        {/* Separate Girvi Khata Summary Card */}
+        <Pressable
+          onPress={() => router.push('/(tabs)/girvi')}
+          style={({ pressed }) => [styles.girviCard, pressed && { opacity: 0.92 }]}>
+          <View style={styles.girviLeft}>
+            <View style={styles.girviIconWrap}>
+              <Ionicons name="shield-checkmark" size={20} color={Palette.maroon} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.girviTitle}>
+                Girvi Khata ({girviSummary.activeCount} Active)
+              </Text>
+              <Text style={styles.girviSub}>
+                Mool: {formatINR(girviSummary.totalActivePrincipal)} • Live Byaj:{' '}
+                +{formatINR(girviSummary.totalActiveInterest)}
+              </Text>
+            </View>
+          </View>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={styles.girviTotal}>
+              {formatINR(girviSummary.totalActivePayable)}
+            </Text>
+            <Text style={styles.girviLink}>Open ›</Text>
+          </View>
+        </Pressable>
 
         {/* Hard Copy Register Pending Card */}
         <Pressable
@@ -831,6 +858,54 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: Palette.white,
+  },
+  girviCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    backgroundColor: Palette.goldTint,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    borderColor: Palette.goldLight,
+    padding: Spacing.md,
+    marginTop: Spacing.md,
+    ...Shadows.card,
+  },
+  girviLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  girviIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: Palette.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  girviTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: Palette.maroon,
+  },
+  girviSub: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: Palette.textSecondary,
+    marginTop: 2,
+  },
+  girviTotal: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: Palette.maroon,
+  },
+  girviLink: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.goldDark,
   },
   hardCopyCard: {
     flexDirection: 'row',

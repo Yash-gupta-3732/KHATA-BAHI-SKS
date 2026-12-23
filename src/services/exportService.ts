@@ -5,6 +5,7 @@ import { Platform } from 'react-native';
 
 import {
   Customer,
+  GirviEntry,
   JamaPayment,
   SaleTransaction,
   ShopProfile,
@@ -16,6 +17,7 @@ import {
   formatDateDDMMMYYYY,
   formatINR,
 } from '@/utils/format';
+import { calculateGirviInterest } from '@/utils/girvi';
 import {
   buildUnifiedJamaTimeline,
   computeCustomerTotalsFromLedger,
@@ -727,4 +729,191 @@ export async function generateAndShareMarketPdf(
   `;
 
   await exportHtmlAsPdf(html, reportFilename);
+}
+
+export async function exportGirviCsvBackup(entries: GirviEntry[]): Promise<void> {
+  const headers = [
+    'Girvi ID',
+    'Packet No.',
+    'Status',
+    'Customer Name',
+    'Relation',
+    'Village',
+    'Para / Mohalla',
+    'Landmark',
+    'Phone',
+    'Item Name',
+    'Metal',
+    'Purity',
+    'Weight (g)',
+    'Girvi Date',
+    'Principal (INR)',
+    'Rate (%/Month)',
+    'Computed/Paid Interest (INR)',
+    'Total Payable/Paid (INR)',
+    'Vaada Date',
+    'Release Date',
+    'Release Mode',
+    'Hard Copy Added',
+    'Notes',
+  ];
+
+  const rows = entries.map((g) => {
+    const calc = calculateGirviInterest(
+      g.principalAmount,
+      g.interestRateMonthly,
+      g.girviDate,
+      g.status === 'RELEASED' && g.releaseDate ? g.releaseDate : Date.now()
+    );
+    return [
+      g.id,
+      g.packetNo || '',
+      g.status,
+      g.customerName,
+      formatCustomerRelation(g, ''),
+      g.village,
+      g.paraMohalla || '',
+      g.landmark || '',
+      g.phone,
+      g.itemName,
+      g.metal,
+      g.purity || '',
+      g.weightGrams,
+      formatDateDDMMMYYYY(g.girviDate),
+      g.principalAmount,
+      g.interestRateMonthly,
+      g.status === 'RELEASED' ? g.releaseInterestAmount ?? calc.interestAmount : calc.interestAmount,
+      g.status === 'RELEASED' ? g.releaseTotalPaid ?? calc.totalPayable : calc.totalPayable,
+      g.commitmentDate ? formatDateDDMMMYYYY(g.commitmentDate) : '',
+      g.releaseDate ? formatDateDDMMMYYYY(g.releaseDate) : '',
+      g.releaseMode || '',
+      g.hardCopyAdded ? 'Yes' : 'Pending',
+      [g.notes, g.releaseNotes].filter(Boolean).join(' | '),
+    ];
+  });
+
+  const dateTag = formatDateDDMMMYYYY(Date.now()).replace(/\s+/g, '-');
+  await shareTextFile(
+    `Surya_Jewellers_Girvi_${dateTag}.csv`,
+    toCsvString(headers, rows),
+    'text/csv'
+  );
+}
+
+export async function generateAndShareGirviPdf(
+  entry: GirviEntry,
+  shopProfile: ShopProfile
+): Promise<void> {
+  const isReleased = entry.status === 'RELEASED';
+  const asOfMs = isReleased && entry.releaseDate ? entry.releaseDate : Date.now();
+  const calc = calculateGirviInterest(
+    entry.principalAmount,
+    entry.interestRateMonthly,
+    entry.girviDate,
+    asOfMs
+  );
+  const interestVal = isReleased
+    ? entry.releaseInterestAmount ?? calc.interestAmount
+    : calc.interestAmount;
+  const totalVal = isReleased
+    ? entry.releaseTotalPaid ?? calc.totalPayable
+    : calc.totalPayable;
+
+  const safeName = entry.customerName.replace(/[^a-zA-Z0-9]/g, '_');
+  const filename = `${safeName}_Girvi_Slip.pdf`;
+
+  const html = `
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <meta charset="utf-8" />
+        <title>${escapeHtml(filename.replace(/\.pdf$/i, ''))}</title>
+        <style>
+          @page { size: A4; margin: 14mm; }
+          * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+          body { font-family: Helvetica, Arial, sans-serif; color: #182328; padding: 14px; background: #FFFFFF; margin: 0; }
+          .header { border-bottom: 3px solid #477785; padding-bottom: 14px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: flex-end; }
+          .brand { color: #477785; font-size: 22px; font-weight: 800; margin: 0; }
+          .tagline { color: #A6771A; font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; margin-top: 4px; }
+          .shop-meta { font-size: 11px; color: #4D6169; text-align: right; }
+          .status-pill { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 11px; font-weight: 800; margin-bottom: 12px; }
+          .active-pill { background: #FEF4E6; color: #C87619; border: 1px solid #F3D29D; }
+          .released-pill { background: #EAF6EF; color: #1B7F4C; border: 1px solid #B8E0C9; }
+          .box { background: #F4F7F8; border: 1px solid #D4DFE3; border-radius: 8px; padding: 14px; margin-bottom: 16px; }
+          .name { font-size: 18px; font-weight: 800; color: #182328; margin: 0 0 4px 0; }
+          .sub { font-size: 12px; color: #4D6169; margin: 2px 0; }
+          h3 { color: #477785; font-size: 13.5px; margin: 16px 0 8px 0; border-left: 4px solid #D9A438; padding-left: 8px; }
+          table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+          td { border-bottom: 1px solid #E4ECEF; padding: 9px 8px; }
+          .label { color: #4D6169; font-weight: 600; width: 42%; }
+          .val { color: #182328; font-weight: 700; }
+          .final-box { margin-top: 20px; border: 2px solid #D9A438; border-radius: 10px; background: #F4F7F8; padding: 16px; }
+          .final-row { display: flex; justify-content: space-between; font-size: 13px; padding: 5px 0; }
+          .divider { border-top: 1.5px dashed #D9A438; margin: 10px 0; }
+          .net-row { display: flex; justify-content: space-between; align-items: center; }
+          .net-label { font-size: 15px; font-weight: 800; color: #477785; }
+          .net-val { font-size: 22px; font-weight: 800; color: ${isReleased ? '#1B7F4C' : '#C62828'}; }
+          .footer { margin-top: 24px; border-top: 1px dashed #D9A438; padding-top: 10px; font-size: 11px; color: #4D6169; text-align: center; }
+        </style>
+      </head>
+      <body>
+        <div class="header">
+          <div>
+            <h1 class="brand">${escapeHtml(shopProfile.shopName)}</h1>
+            <div class="tagline">Girvi Khata Receipt • ${entry.packetNo ? `Packet: ${escapeHtml(entry.packetNo)}` : 'Pledge Statement'}</div>
+          </div>
+          <div class="shop-meta">
+            <div>Date: ${escapeHtml(formatDateDDMMMYYYY(Date.now()))}</div>
+            ${shopProfile.shopPhone ? `<div>Ph: +91 ${escapeHtml(shopProfile.shopPhone)}</div>` : ''}
+            ${shopProfile.shopAddress ? `<div>${escapeHtml(shopProfile.shopAddress)}</div>` : ''}
+          </div>
+        </div>
+
+        <span class="status-pill ${isReleased ? 'released-pill' : 'active-pill'}">
+          ${isReleased ? 'RELEASED (CHHUDA LIYA)' : 'ACTIVE GIRVI'}
+        </span>
+
+        <div class="box">
+          <div class="name">${escapeHtml(entry.customerName)}</div>
+          <div class="sub">
+            ${escapeHtml(formatCustomerRelation(entry))} • Gaon: <strong>${escapeHtml(entry.village || '-')}</strong>${
+              entry.paraMohalla ? ` • ${escapeHtml(entry.paraMohalla)}` : ''
+            }${entry.phone ? ` • Mob: +91 ${escapeHtml(entry.phone)}` : ''}
+          </div>
+          ${entry.landmark ? `<div class="sub">Ghar ke paas: ${escapeHtml(entry.landmark)}</div>` : ''}
+        </div>
+
+        <h3>Girvi Saman Vivaran</h3>
+        <table>
+          <tr><td class="label">Saman (Item)</td><td class="val">${escapeHtml(entry.itemName)}</td></tr>
+          <tr><td class="label">Metal / Purity</td><td class="val">${escapeHtml(entry.metal)}${entry.purity ? ` • ${escapeHtml(entry.purity)}` : ''}</td></tr>
+          <tr><td class="label">Weight (Vajan)</td><td class="val">${entry.weightGrams ? `${entry.weightGrams} gram` : '-'}</td></tr>
+          ${entry.packetNo ? `<tr><td class="label">Packet / Potli No.</td><td class="val">${escapeHtml(entry.packetNo)}</td></tr>` : ''}
+          <tr><td class="label">Girvi Date</td><td class="val">${escapeHtml(formatDateDDMMMYYYY(entry.girviDate))}</td></tr>
+          ${isReleased && entry.releaseDate ? `<tr><td class="label">Release Date</td><td class="val">${escapeHtml(formatDateDDMMMYYYY(entry.releaseDate))}</td></tr>` : ''}
+          <tr><td class="label">Samay (Duration)</td><td class="val">${escapeHtml(calc.durationLabel)} (${calc.daysElapsed} din)</td></tr>
+          ${entry.commitmentDate ? `<tr><td class="label">Vaada Date</td><td class="val">${escapeHtml(formatDateDDMMMYYYY(entry.commitmentDate))}</td></tr>` : ''}
+          ${entry.notes ? `<tr><td class="label">Notes</td><td class="val">${escapeHtml(entry.notes)}</td></tr>` : ''}
+        </table>
+
+        <div class="final-box">
+          <div class="final-row"><span>Mool Rashi (Principal)</span><strong>${formatINR(entry.principalAmount)}</strong></div>
+          <div class="final-row"><span>Byaj Dar (Simple Interest)</span><strong>${entry.interestRateMonthly}% prati mahina</strong></div>
+          <div class="final-row"><span>${isReleased ? 'Byaj Jama' : 'Ab tak ka Byaj'} (${escapeHtml(calc.durationLabel)})</span><strong>+${formatINR(interestVal)}</strong></div>
+          <div class="divider"></div>
+          <div class="net-row">
+            <span class="net-label">${isReleased ? `Kul Jama Paid${entry.releaseMode ? ` (${escapeHtml(entry.releaseMode)})` : ''}` : 'Kul Chhudwane ki Rashi'}</span>
+            <span class="net-val">${formatINR(totalVal)}</span>
+          </div>
+          ${isReleased && entry.releaseNotes ? `<div class="sub" style="margin-top:8px;">Release Note: ${escapeHtml(entry.releaseNotes)}</div>` : ''}
+        </div>
+
+        <div class="footer">
+          ${escapeHtml(shopProfile.shopName)} • Generated via Khata Bahi App • Dhanyawad!
+        </div>
+      </body>
+    </html>
+  `;
+
+  await exportHtmlAsPdf(html, filename);
 }

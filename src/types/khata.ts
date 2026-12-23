@@ -168,3 +168,40 @@ export interface VillageSummary {
   totalBilled: number;
   totalPaid: number;
 }
+
+export type GirviStatus = 'ACTIVE' | 'RELEASED';
+export type GirviMetal = 'Gold' | 'Silver' | 'Other';
+
+export const GIRVI_METAL_OPTIONS: GirviMetal[] = ['Gold', 'Silver', 'Other'];
+export const GIRVI_RATE_PRESETS = [2, 3] as const;
+
+export interface GirviEntry {
+  id: string;
+  customerName: string;
+  relationType?: RelationType;
+  fatherName: string;
+  village: string;
+  paraMohalla?: string;
+  landmark?: string;
+  phone: string;
+  packetNo?: string;
+  itemName: string;
+  metal: GirviMetal;
+  purity?: string;
+  weightGrams: number | null;
+  principalAmount: number;
+  interestRateMonthly: number; // % per month (simple interest)
+  girviDate: number; // epoch ms
+  commitmentDate?: number | null;
+  commitmentNote?: string;
+  notes: string;
+  hardCopyAdded?: boolean;
+  status: GirviStatus;
+  releaseDate?: number | null;
+  releaseInterestAmount?: number | null;
+  releaseTotalPaid?: number | null;
+  releaseMode?: PaymentMode | null;
+  releaseNotes?: string;
+  createdAt: number;
+  updatedAt: number;
+}

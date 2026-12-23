@@ -78,6 +78,38 @@ service cloud.firestore {
             && (!('hardCopyAdded' in request.resource.data) || request.resource.data.hardCopyAdded is bool);
         }
       }
+
+      match /girvi/{girviId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && isBoundedString(request.resource.data.customerName, 140)
+          && request.resource.data.customerName.size() > 0
+          && (!('relationType' in request.resource.data) || request.resource.data.relationType in ['S/O', 'W/O', 'Putra'])
+          && (!('fatherName' in request.resource.data) || isBoundedString(request.resource.data.fatherName, 140))
+          && (!('village' in request.resource.data) || isBoundedString(request.resource.data.village, 140))
+          && (!('paraMohalla' in request.resource.data) || isBoundedString(request.resource.data.paraMohalla, 140))
+          && (!('landmark' in request.resource.data) || isBoundedString(request.resource.data.landmark, 240))
+          && (!('phone' in request.resource.data) || isBoundedString(request.resource.data.phone, 20))
+          && (!('packetNo' in request.resource.data) || isBoundedString(request.resource.data.packetNo, 60))
+          && isBoundedString(request.resource.data.itemName, 200)
+          && request.resource.data.itemName.size() > 0
+          && (!('metal' in request.resource.data) || request.resource.data.metal in ['Gold', 'Silver', 'Other'])
+          && (!('purity' in request.resource.data) || isBoundedString(request.resource.data.purity, 40))
+          && isNonNegNumber(request.resource.data.principalAmount)
+          && request.resource.data.principalAmount > 0
+          && isNonNegNumber(request.resource.data.interestRateMonthly)
+          && request.resource.data.interestRateMonthly <= 100
+          && (!('status' in request.resource.data) || request.resource.data.status in ['ACTIVE', 'RELEASED'])
+          && (!('commitmentDate' in request.resource.data) || isOptionalDate(request.resource.data.commitmentDate))
+          && (!('commitmentNote' in request.resource.data) || isBoundedString(request.resource.data.commitmentNote, 300))
+          && (!('notes' in request.resource.data) || isBoundedString(request.resource.data.notes, 600))
+          && (!('hardCopyAdded' in request.resource.data) || request.resource.data.hardCopyAdded is bool)
+          && (!('releaseDate' in request.resource.data) || isOptionalDate(request.resource.data.releaseDate))
+          && (!('releaseInterestAmount' in request.resource.data) || request.resource.data.releaseInterestAmount == null || isNonNegNumber(request.resource.data.releaseInterestAmount))
+          && (!('releaseTotalPaid' in request.resource.data) || request.resource.data.releaseTotalPaid == null || isNonNegNumber(request.resource.data.releaseTotalPaid))
+          && (!('releaseMode' in request.resource.data) || request.resource.data.releaseMode == null || request.resource.data.releaseMode in ['Cash', 'UPI', 'Bank Transfer', 'Old Gold Adjustment'])
+          && (!('releaseNotes' in request.resource.data) || isBoundedString(request.resource.data.releaseNotes, 600));
+      }
     }
 
     // Deny all other paths by default
