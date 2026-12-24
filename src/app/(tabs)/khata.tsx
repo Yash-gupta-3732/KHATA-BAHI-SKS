@@ -34,6 +34,7 @@ export default function KhataScreen() {
     let count = 0;
     if (khataFilter.village !== 'ALL') count += 1;
     if (khataFilter.status !== 'ALL') count += 1;
+    if (khataFilter.category !== 'ALL') count += 1;
     if (khataFilter.metal !== 'ALL') count += 1;
     if (khataFilter.dateRange !== 'ALL_TIME') count += 1;
     if (khataFilter.sortBy !== 'HIGHEST_BAAKI') count += 1;

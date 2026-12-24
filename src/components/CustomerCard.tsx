@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Palette, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { Customer } from '@/types/khata';
+import { CUSTOMER_CATEGORY_META, resolveCustomerCategory } from '@/utils/category';
 import {
   formatCustomerRelation,
   formatDateDDMMMYYYY,
@@ -19,10 +20,17 @@ interface CustomerCardProps {
 }
 
 export function CustomerCard({ customer, onPress, onWhatsAppPress }: CustomerCardProps) {
+  const [anchorNowMs] = useState(() => Date.now());
   const isBaaki = customer.balanceDue > 0;
   const allPhones = getAllPhones(customer);
   const hasPhone = allPhones.some((p) => p.length === 10);
-  const commitment = getCommitmentStatus(customer.nextCommitmentDate, customer.balanceDue);
+  const commitment = getCommitmentStatus(
+    customer.nextCommitmentDate,
+    customer.balanceDue,
+    anchorNowMs
+  );
+  const resolvedCategory = resolveCustomerCategory(customer, anchorNowMs);
+  const catMeta = CUSTOMER_CATEGORY_META[resolvedCategory.category];
   const pendingHardCopy = customer.pendingHardCopyCount ?? 0;
 
   return (
@@ -35,6 +43,16 @@ export function CustomerCard({ customer, onPress, onWhatsAppPress }: CustomerCar
             <Text style={styles.name} numberOfLines={1}>
               {customer.name}
             </Text>
+            <View
+              style={[
+                styles.catBadge,
+                { backgroundColor: catMeta.bgColor, borderColor: catMeta.borderColor },
+              ]}>
+              <Text style={[styles.catBadgeText, { color: catMeta.color }]}>
+                {catMeta.code}
+                {resolvedCategory.isManual ? '*' : ''}
+              </Text>
+            </View>
           </View>
           {customer.fatherName ? (
             <Text style={styles.fatherName} numberOfLines={1}>
@@ -181,6 +199,17 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
     color: Palette.textPrimary,
+    flexShrink: 1,
+  },
+  catBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 1.5,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  catBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '800',
   },
   fatherName: {
     ...Typography.caption,

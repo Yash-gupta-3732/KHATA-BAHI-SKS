@@ -12,6 +12,7 @@ import {
 import { DateField } from '@/components/DateField';
 import { Palette, Radii, Spacing, Typography } from '@/constants/theme';
 import {
+  CustomerCategoryFilter,
   KhataDateRangeFilter,
   KhataFilterState,
   KhataMetalFilter,
@@ -34,6 +35,14 @@ const STATUS_OPTIONS: { value: KhataStatusFilter; label: string }[] = [
   { value: 'SETTLED', label: 'Settled (₹0)' },
   { value: 'COMMITMENT_DUE', label: 'Commitment Due (≤7 Din / Overdue)' },
   { value: 'HARD_COPY_PENDING', label: 'Hard Copy Pending' },
+];
+
+const CATEGORY_OPTIONS: { value: CustomerCategoryFilter; label: string }[] = [
+  { value: 'ALL', label: 'All' },
+  { value: 'A', label: 'A • Trusted' },
+  { value: 'B', label: 'B • Regular' },
+  { value: 'C', label: 'C • Slow' },
+  { value: 'D', label: 'D • Defaulter' },
 ];
 
 const METAL_OPTIONS: { value: KhataMetalFilter; label: string }[] = [
@@ -119,6 +128,24 @@ export function FilterModal({
                   <Pressable
                     key={opt.value}
                     onPress={() => setDraft((p) => ({ ...p, status: opt.value }))}
+                    style={[styles.chip, active && styles.chipActive]}>
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {/* Customer Category */}
+            <Text style={styles.sectionLabel}>Customer Category (A / B / C / D)</Text>
+            <View style={styles.chipGrid}>
+              {CATEGORY_OPTIONS.map((opt) => {
+                const active = draft.category === opt.value;
+                return (
+                  <Pressable
+                    key={opt.value}
+                    onPress={() => setDraft((p) => ({ ...p, category: opt.value }))}
                     style={[styles.chip, active && styles.chipActive]}>
                     <Text style={[styles.chipText, active && styles.chipTextActive]}>
                       {opt.label}

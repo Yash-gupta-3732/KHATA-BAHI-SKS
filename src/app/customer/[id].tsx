@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,7 +15,14 @@ import {
 import { Palette, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useShopData } from '@/context/ShopDataContext';
 import { generateAndShareCustomerPdf } from '@/services/exportService';
-import { Customer, JamaPayment, SaleTransaction } from '@/types/khata';
+import {
+  CUSTOMER_CATEGORY_OPTIONS,
+  Customer,
+  CustomerCategory,
+  JamaPayment,
+  SaleTransaction,
+} from '@/types/khata';
+import { CUSTOMER_CATEGORY_META, resolveCustomerCategory } from '@/utils/category';
 import { confirmAction, showAlert } from '@/utils/dialogs';
 import {
   formatAadhaarGrouped,
@@ -43,6 +51,7 @@ export default function CustomerDetailScreen() {
     subscribeLedgerForCustomer,
     reconcileCustomer,
     removeCustomer,
+    updateCustomerCategory,
     removeSale,
     removePayment,
     toggleSaleHardCopy,
@@ -58,6 +67,9 @@ export default function CustomerDetailScreen() {
   const [activeTab, setActiveTab] = useState<'bills' | 'jama'>('bills');
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [showAadhaar, setShowAadhaar] = useState(false);
+  const [categoryModalVisible, setCategoryModalVisible] = useState(false);
+  const [savingCategory, setSavingCategory] = useState(false);
+  const [anchorNowMs] = useState(() => Date.now());
   const reconciledKeyRef = useRef<string>('');
 
   useEffect(() => {
@@ -230,7 +242,34 @@ export default function CustomerDetailScreen() {
     }
   };
 
-  const headerCommitment = getCommitmentStatus(customer.nextCommitmentDate, displayBaaki);
+  const handleSetCategory = async (manualCategory: CustomerCategory | null) => {
+    setSavingCategory(true);
+    try {
+      await updateCustomerCategory(customer.id, manualCategory);
+      setCustomer((prev) => (prev ? { ...prev, manualCategory } : prev));
+      setCategoryModalVisible(false);
+    } catch (err) {
+      showAlert('Update Error', err instanceof Error ? err.message : 'Failed');
+    } finally {
+      setSavingCategory(false);
+    }
+  };
+
+  const headerCommitment = getCommitmentStatus(
+    customer.nextCommitmentDate,
+    displayBaaki,
+    anchorNowMs
+  );
+  const resolvedCategory = resolveCustomerCategory(
+    {
+      balanceDue: displayBaaki,
+      lastTransactionDate: customer.lastTransactionDate,
+      nextCommitmentDate: customer.nextCommitmentDate,
+      manualCategory: customer.manualCategory,
+    },
+    anchorNowMs
+  );
+  const catMeta = CUSTOMER_CATEGORY_META[resolvedCategory.category];
 
   return (
     <View style={styles.root}>
@@ -262,6 +301,18 @@ export default function CustomerDetailScreen() {
           <View style={styles.identityTop}>
             <View style={{ flex: 1 }}>
               <Text style={styles.customerName}>{customer.name}</Text>
+              <Pressable
+                onPress={() => setCategoryModalVisible(true)}
+                style={[
+                  styles.categoryPill,
+                  { backgroundColor: catMeta.bgColor, borderColor: catMeta.borderColor },
+                ]}>
+                <Text style={[styles.categoryPillText, { color: catMeta.color }]}>
+                  {catMeta.fullLabel} • {resolvedCategory.isManual ? 'Manual' : 'Auto'}
+                </Text>
+                <Ionicons name="chevron-down" size={12} color={catMeta.color} />
+              </Pressable>
+              <Text style={styles.categoryReason}>{resolvedCategory.reason}</Text>
               <Text style={styles.fatherText}>
                 {formatCustomerRelation(customer)}
               </Text>
@@ -775,6 +826,74 @@ export default function CustomerDetailScreen() {
           ))
         )}
       </ScrollView>
+
+      {/* Manual / Auto Category Selector Modal */}
+      <Modal
+        visible={categoryModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setCategoryModalVisible(false)}>
+        <View style={styles.catModalBackdrop}>
+          <View style={styles.catModalSheet}>
+            <View style={styles.catModalHeader}>
+              <View>
+                <Text style={styles.catModalTitle}>Customer Category (A / B / C / D)</Text>
+                <Text style={styles.catModalSub}>
+                  Default Auto rehta hai — zaroorat ho toh manually override karein
+                </Text>
+              </View>
+              <Pressable onPress={() => setCategoryModalVisible(false)} hitSlop={10}>
+                <Ionicons name="close" size={24} color={Palette.textPrimary} />
+              </Pressable>
+            </View>
+
+            <Pressable
+              disabled={savingCategory}
+              onPress={() => void handleSetCategory(null)}
+              style={[
+                styles.catOptionCard,
+                !resolvedCategory.isManual && styles.catOptionActive,
+              ]}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.catOptionTitle}>
+                  Auto (Recommended) → {resolvedCategory.autoCategory} •{' '}
+                  {CUSTOMER_CATEGORY_META[resolvedCategory.autoCategory].shortLabel}
+                </Text>
+                <Text style={styles.catOptionSub}>
+                  Lenden aur pending time ke hisab se automatic update hoga
+                </Text>
+              </View>
+              {!resolvedCategory.isManual && (
+                <Ionicons name="checkmark-circle" size={20} color={Palette.maroon} />
+              )}
+            </Pressable>
+
+            {CUSTOMER_CATEGORY_OPTIONS.map((code) => {
+              const meta = CUSTOMER_CATEGORY_META[code];
+              const active = resolvedCategory.isManual && resolvedCategory.category === code;
+              return (
+                <Pressable
+                  key={code}
+                  disabled={savingCategory}
+                  onPress={() => void handleSetCategory(code)}
+                  style={[
+                    styles.catOptionCard,
+                    { backgroundColor: meta.bgColor, borderColor: active ? meta.color : meta.borderColor },
+                    active && { borderWidth: 2 },
+                  ]}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.catOptionTitle, { color: meta.color }]}>
+                      {meta.fullLabel} (Manual)
+                    </Text>
+                    <Text style={styles.catOptionSub}>{meta.description}</Text>
+                  </View>
+                  {active && <Ionicons name="checkmark-circle" size={20} color={meta.color} />}
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -1332,5 +1451,80 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '700',
     color: Palette.textSecondary,
+  },
+  categoryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    marginTop: 4,
+  },
+  categoryPillText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  categoryReason: {
+    fontSize: 11,
+    color: Palette.textMuted,
+    marginTop: 2,
+    marginBottom: 2,
+  },
+  catModalBackdrop: {
+    flex: 1,
+    backgroundColor: Palette.overlay,
+    justifyContent: 'flex-end',
+  },
+  catModalSheet: {
+    backgroundColor: Palette.ivoryBg,
+    borderTopLeftRadius: Radii.xl,
+    borderTopRightRadius: Radii.xl,
+    padding: Spacing.lg,
+    paddingBottom: Spacing.xxl,
+    gap: Spacing.sm,
+  },
+  catModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingBottom: Spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: Palette.ivoryBorder,
+  },
+  catModalTitle: {
+    ...Typography.subtitle,
+    color: Palette.maroon,
+  },
+  catModalSub: {
+    fontSize: 11.5,
+    color: Palette.textSecondary,
+    marginTop: 2,
+  },
+  catOptionCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Palette.white,
+    borderWidth: 1,
+    borderColor: Palette.ivoryBorder,
+    borderRadius: Radii.md,
+    padding: Spacing.md,
+  },
+  catOptionActive: {
+    borderColor: Palette.maroon,
+    borderWidth: 2,
+  },
+  catOptionTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: Palette.textPrimary,
+  },
+  catOptionSub: {
+    fontSize: 11.5,
+    color: Palette.textSecondary,
+    marginTop: 1,
   },
 });

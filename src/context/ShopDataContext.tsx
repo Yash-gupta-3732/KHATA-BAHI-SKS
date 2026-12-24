@@ -23,6 +23,7 @@ import {
   fetchAllLedgerDataForBackup,
   fetchPendingHardCopyEntries,
   saveShopProfile,
+  setCustomerManualCategory,
   setPaymentHardCopyAdded,
   setSaleHardCopyAdded,
   subscribeCustomerDetail,
@@ -52,7 +53,9 @@ import {
   readCachedShopProfile,
 } from '@/services/offlineCache';
 import {
+  CUSTOMER_CATEGORY_OPTIONS,
   Customer,
+  CustomerCategory,
   DEFAULT_SHOP_PROFILE,
   GirviEntry,
   JamaPayment,
@@ -82,6 +85,7 @@ import {
   startOfMonthMs,
   stripRelationPrefix,
 } from '@/utils/format';
+import { resolveCustomerCategory } from '@/utils/category';
 import { buildGirviWhatsAppText, calculateGirviInterest } from '@/utils/girvi';
 import {
   computeCustomerTotalsFromLedger,
@@ -93,6 +97,7 @@ export const DEFAULT_KHATA_FILTER: KhataFilterState = {
   search: '',
   village: 'ALL',
   status: 'ALL',
+  category: 'ALL',
   metal: 'ALL',
   dateRange: 'ALL_TIME',
   customStartDate: null,
@@ -176,6 +181,28 @@ function buildInitialDemoData(): {
         commitmentNote: '',
         pendingHardCopyCount: 0,
       },
+      {
+        id: 'demo-c4',
+        name: 'Harishankar Patel',
+        relationType: 'S/O',
+        fatherName: 'Shri Deendayal Patel',
+        village: 'Bishunpur',
+        paraMohalla: 'Purana Para',
+        landmark: 'Aam ke ped ke paas',
+        phone: '9755012345',
+        totalBilled: 12000,
+        totalPaid: 2000,
+        balanceDue: 10000,
+        metalsPurchased: ['Silver'],
+        hasOldExchange: false,
+        lastTransactionDate: now - 410 * day,
+        createdAt: now - 410 * day,
+        latestItemSummary: 'Silver Chain (10 Nov 2025)',
+        billRefs: ['Book 1 • Bill #042'],
+        nextCommitmentDate: null,
+        commitmentNote: '',
+        pendingHardCopyCount: 0,
+      },
     ],
     transactions: {
       'demo-c1': [
@@ -250,6 +277,30 @@ function buildInitialDemoData(): {
           createdAt: now - 18 * day,
         },
       ],
+      'demo-c4': [
+        {
+          id: 'demo-t4',
+          customerId: 'demo-c4',
+          type: 'SALE',
+          date: now - 410 * day,
+          billBookNo: '1',
+          billNo: '042',
+          itemName: 'Silver Chain',
+          totalAmount: 12000,
+          oldExchangeAmount: 0,
+          oldExchangeDetails: '',
+          netPayable: 12000,
+          initialPaid: 2000,
+          balanceAtPurchase: 10000,
+          weightGrams: 110,
+          metalPurity: 'Silver',
+          notes: 'Purana udhaar',
+          commitmentDate: null,
+          commitmentNote: '',
+          hardCopyAdded: true,
+          createdAt: now - 410 * day,
+        },
+      ],
     },
     payments: {
       'demo-c1': [
@@ -279,8 +330,15 @@ function buildInitialDemoData(): {
         },
       ],
       'demo-c3': [],
+      'demo-c4': [],
     },
   };
+}
+
+export interface CategorySummary {
+  category: CustomerCategory;
+  count: number;
+  totalBaaki: number;
 }
 
 function buildInitialDemoGirvi(): GirviEntry[] {
@@ -399,6 +457,7 @@ interface ShopDataContextValue {
   totalMarketBaaki: number;
   totalJamaCollected: number;
   activeUdhaarCount: number;
+  categorySummaries: CategorySummary[];
   commitmentReminders: { customer: Customer; status: CommitmentStatus }[];
   totalPendingHardCopyCount: number;
   hasUnsyncedHardCopyDocs: boolean;
@@ -414,6 +473,10 @@ interface ShopDataContextValue {
   addCustomer: (input: CustomerInput) => Promise<string>;
   editCustomer: (customerId: string, input: CustomerInput) => Promise<void>;
   removeCustomer: (customerId: string) => Promise<void>;
+  updateCustomerCategory: (
+    customerId: string,
+    manualCategory: CustomerCategory | null
+  ) => Promise<void>;
   addSale: (customerId: string, input: SaleInput) => Promise<string>;
   editSale: (customerId: string, txId: string, input: SaleInput) => Promise<void>;
   removeSale: (customerId: string, txId: string) => Promise<void>;
@@ -561,6 +624,23 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
     [customers]
   );
 
+  const categorySummaries = useMemo<CategorySummary[]>(() => {
+    const map: Record<CustomerCategory, CategorySummary> = {
+      A: { category: 'A', count: 0, totalBaaki: 0 },
+      B: { category: 'B', count: 0, totalBaaki: 0 },
+      C: { category: 'C', count: 0, totalBaaki: 0 },
+      D: { category: 'D', count: 0, totalBaaki: 0 },
+    };
+    for (const c of customers) {
+      const resolved = resolveCustomerCategory(c, anchorNowMs);
+      map[resolved.category].count += 1;
+      if (c.balanceDue > 0) {
+        map[resolved.category].totalBaaki += c.balanceDue;
+      }
+    }
+    return CUSTOMER_CATEGORY_OPTIONS.map((code) => map[code]);
+  }, [customers, anchorNowMs]);
+
   const commitmentReminders = useMemo(() => {
     const items: { customer: Customer; status: CommitmentStatus }[] = [];
     for (const customer of customers) {
@@ -693,6 +773,11 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
       }
       if (khataFilter.status === 'HARD_COPY_PENDING' && (c.pendingHardCopyCount ?? 0) <= 0) {
         return false;
+      }
+
+      if (khataFilter.category !== 'ALL') {
+        const resolved = resolveCustomerCategory(c, anchorNowMs);
+        if (resolved.category !== khataFilter.category) return false;
       }
 
       if (khataFilter.metal === 'Gold' && !c.metalsPurchased.includes('Gold')) return false;
@@ -933,6 +1018,23 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       await deleteCustomerCascade(uid, customerId);
+    },
+    [uid, isDemoMode]
+  );
+
+  const updateCustomerCategory = useCallback(
+    async (customerId: string, manualCategory: CustomerCategory | null) => {
+      if (!uid) throw new Error('Not signed in');
+      if (isDemoMode) {
+        setDemoStore((prev) => ({
+          ...prev,
+          customers: prev.customers.map((c) =>
+            c.id === customerId ? { ...c, manualCategory } : c
+          ),
+        }));
+        return;
+      }
+      await setCustomerManualCategory(uid, customerId, manualCategory);
     },
     [uid, isDemoMode]
   );
@@ -1572,6 +1674,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         totalMarketBaaki,
         totalJamaCollected,
         activeUdhaarCount,
+        categorySummaries,
         commitmentReminders,
         totalPendingHardCopyCount,
         hasUnsyncedHardCopyDocs,
@@ -1586,6 +1689,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         addCustomer,
         editCustomer,
         removeCustomer,
+        updateCustomerCategory,
         addSale,
         editSale,
         removeSale,

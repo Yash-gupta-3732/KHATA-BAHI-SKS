@@ -16,6 +16,7 @@ import { Palette, Radii, Shadows, Spacing, Typography } from '@/constants/theme'
 import { useAuth } from '@/context/AuthContext';
 import { DEFAULT_KHATA_FILTER, useShopData } from '@/context/ShopDataContext';
 import { PendingHardCopyEntry } from '@/types/khata';
+import { CUSTOMER_CATEGORY_META } from '@/utils/category';
 import { showAlert } from '@/utils/dialogs';
 import { formatDateDDMMMYYYY, formatINR } from '@/utils/format';
 
@@ -30,6 +31,7 @@ export default function DashboardScreen() {
     totalMarketBaaki,
     totalJamaCollected,
     activeUdhaarCount,
+    categorySummaries,
     girviSummary,
     commitmentReminders,
     totalPendingHardCopyCount,
@@ -168,6 +170,44 @@ export default function DashboardScreen() {
                 <Text style={styles.kpiSubCountMuted}>/ {customers.length}</Text>
               </Text>
             </Pressable>
+          </View>
+        </View>
+
+        {/* Customer Category Summary (A / B / C / D) */}
+        <View style={styles.catSection}>
+          <Text style={styles.catSectionTitle}>Customer Categories (Normal Udhaar)</Text>
+          <View style={styles.catGrid}>
+            {categorySummaries.map((item) => {
+              const meta = CUSTOMER_CATEGORY_META[item.category];
+              return (
+                <Pressable
+                  key={item.category}
+                  onPress={() => {
+                    setKhataFilter({
+                      ...DEFAULT_KHATA_FILTER,
+                      category: item.category,
+                    });
+                    router.push('/(tabs)/khata');
+                  }}
+                  style={[
+                    styles.catTile,
+                    { backgroundColor: meta.bgColor, borderColor: meta.borderColor },
+                  ]}>
+                  <Text style={[styles.catTileCode, { color: meta.color }]}>
+                    {meta.code}
+                  </Text>
+                  <Text style={styles.catTileLabel} numberOfLines={1}>
+                    {meta.shortLabel}
+                  </Text>
+                  <Text style={[styles.catTileCount, { color: meta.color }]}>
+                    {item.count}
+                  </Text>
+                  <Text style={styles.catTileBaaki} numberOfLines={1}>
+                    {formatINR(item.totalBaaki)}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
         </View>
 
@@ -906,6 +946,48 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: Palette.goldDark,
+  },
+  catSection: {
+    marginTop: Spacing.md,
+  },
+  catSectionTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: Palette.maroon,
+    marginBottom: 6,
+  },
+  catGrid: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  catTile: {
+    flex: 1,
+    alignItems: 'center',
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    paddingVertical: 9,
+    paddingHorizontal: 4,
+  },
+  catTileCode: {
+    fontSize: 16,
+    fontWeight: '900',
+  },
+  catTileLabel: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: Palette.textSecondary,
+    marginTop: 1,
+  },
+  catTileCount: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  catTileBaaki: {
+    fontSize: 9.5,
+    fontWeight: '600',
+    color: Palette.textSecondary,
+    marginTop: 1,
   },
   hardCopyCard: {
     flexDirection: 'row',

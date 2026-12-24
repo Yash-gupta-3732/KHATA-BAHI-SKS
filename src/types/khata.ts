@@ -2,6 +2,11 @@ export type MetalPurity = '22K Gold' | '18K Gold' | '24K Gold' | 'Silver' | 'Oth
 
 export type RelationType = 'S/O' | 'W/O' | 'D/O' | 'Putra';
 
+export type CustomerCategory = 'A' | 'B' | 'C' | 'D';
+export type CustomerCategoryFilter = 'ALL' | CustomerCategory;
+
+export const CUSTOMER_CATEGORY_OPTIONS: CustomerCategory[] = ['A', 'B', 'C', 'D'];
+
 export interface CustomerRelation {
   type: RelationType;
   name: string;
@@ -88,6 +93,7 @@ export interface Customer {
   nextCommitmentDate?: number | null; // Earliest unpaid bill commitment date (null when settled)
   commitmentNote?: string;
   pendingHardCopyCount?: number; // Undefined for legacy docs until first sync
+  manualCategory?: CustomerCategory | null; // Optional manual override; default Auto
 }
 
 export interface SaleLineItem {
@@ -161,6 +167,7 @@ export interface KhataFilterState {
   search: string;
   village: string; // 'ALL' or normalized village name
   status: KhataStatusFilter;
+  category: CustomerCategoryFilter;
   metal: KhataMetalFilter;
   dateRange: KhataDateRangeFilter;
   customStartDate: number | null;

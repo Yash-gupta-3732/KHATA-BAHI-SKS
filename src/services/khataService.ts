@@ -21,6 +21,7 @@ import {
 } from '@/services/offlineCache';
 import {
   Customer,
+  CustomerCategory,
   CustomerRelation,
   DEFAULT_SHOP_PROFILE,
   JamaPayment,
@@ -44,6 +45,7 @@ import {
   stripRelationPrefix,
   toEpochMs,
 } from '@/utils/format';
+import { isValidManualCategory } from '@/utils/category';
 import {
   computeCustomerTotalsFromLedger,
   computePerBillLiveStatus,
@@ -62,6 +64,7 @@ export interface CustomerInput {
   phone: string;
   alternatePhones?: string[];
   aadhaarNo?: string;
+  manualCategory?: CustomerCategory | null;
 }
 
 export interface SaleInput {
@@ -235,6 +238,7 @@ function mapCustomerDoc(id: string, data: Record<string, unknown>): Customer {
       Number.isFinite(Number(data.pendingHardCopyCount))
         ? Math.max(0, Math.round(Number(data.pendingHardCopyCount)))
         : undefined,
+    manualCategory: isValidManualCategory(data.manualCategory) ? data.manualCategory : null,
   };
 }
 
@@ -477,6 +481,7 @@ export async function createCustomer(uid: string, input: CustomerInput): Promise
     nextCommitmentDate: null,
     commitmentNote: '',
     pendingHardCopyCount: 0,
+    manualCategory: isValidManualCategory(input.manualCategory) ? input.manualCategory : null,
     lastTransactionDate: now,
     createdAt: now,
   });
@@ -512,6 +517,16 @@ export async function updateCustomerInfo(
     phone: sanitizeIndianPhone(input.phone),
     alternatePhones: sanitizeAlternatePhones(input.alternatePhones, input.phone),
     aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
+  });
+}
+
+export async function setCustomerManualCategory(
+  uid: string,
+  customerId: string,
+  manualCategory: CustomerCategory | null
+): Promise<void> {
+  await updateDoc(customerDocRef(uid, customerId), {
+    manualCategory: manualCategory && isValidManualCategory(manualCategory) ? manualCategory : null,
   });
 }
 

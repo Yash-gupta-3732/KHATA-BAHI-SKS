@@ -19,6 +19,7 @@ import {
   getAllPhones,
   maskAadhaar,
 } from '@/utils/format';
+import { resolveCustomerCategory } from '@/utils/category';
 import { calculateGirviInterest } from '@/utils/girvi';
 import {
   buildUnifiedJamaTimeline,
@@ -173,6 +174,8 @@ export async function exportCustomersCsvBackup(customers: Customer[]): Promise<v
     'Ghar ke Paas (Landmark)',
     'Phone',
     'Aadhaar (Masked)',
+    'Category (A/B/C/D)',
+    'Category Mode',
     'Total Billed (INR)',
     'Total Paid (INR)',
     'Balance Due (INR)',
@@ -181,22 +184,27 @@ export async function exportCustomersCsvBackup(customers: Customer[]): Promise<v
     'Last Activity Date',
   ];
 
-  const rows = customers.map((c) => [
-    c.id,
-    c.name,
-    formatCustomerRelation(c, ''),
-    c.village,
-    c.paraMohalla || '',
-    c.landmark || '',
-    getAllPhones(c).join(' / '),
-    maskAadhaar(c.aadhaarNo),
-    c.totalBilled,
-    c.totalPaid,
-    c.balanceDue,
-    c.metalsPurchased.join(' | '),
-    c.hasOldExchange ? 'Yes' : 'No',
-    formatDateDDMMMYYYY(c.lastTransactionDate),
-  ]);
+  const rows = customers.map((c) => {
+    const cat = resolveCustomerCategory(c);
+    return [
+      c.id,
+      c.name,
+      formatCustomerRelation(c, ''),
+      c.village,
+      c.paraMohalla || '',
+      c.landmark || '',
+      getAllPhones(c).join(' / '),
+      maskAadhaar(c.aadhaarNo),
+      cat.category,
+      cat.isManual ? `Manual (Auto: ${cat.autoCategory})` : 'Auto',
+      c.totalBilled,
+      c.totalPaid,
+      c.balanceDue,
+      c.metalsPurchased.join(' | '),
+      c.hasOldExchange ? 'Yes' : 'No',
+      formatDateDDMMMYYYY(c.lastTransactionDate),
+    ];
+  });
 
   const dateTag = formatDateDDMMMYYYY(Date.now()).replace(/\s+/g, '-');
   await shareTextFile(
@@ -633,7 +641,7 @@ export async function generateAndShareMarketPdf(
       (c) => `
       <tr>
         <td>
-          <strong>${escapeHtml(c.name)}</strong>
+          <strong>${escapeHtml(c.name)}</strong> [${escapeHtml(resolveCustomerCategory(c).category)}]
           <div class="sub">${escapeHtml(formatCustomerRelation(c))}</div>
         </td>
         <td>
