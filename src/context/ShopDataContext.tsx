@@ -22,6 +22,8 @@ import {
   deleteSaleTransaction,
   fetchAllLedgerDataForBackup,
   fetchPendingHardCopyEntries,
+  markCustomerDefaulted,
+  resetCustomerDefaulterHistory,
   saveShopProfile,
   setCustomerManualCategory,
   setPaymentHardCopyAdded,
@@ -85,7 +87,10 @@ import {
   startOfMonthMs,
   stripRelationPrefix,
 } from '@/utils/format';
-import { resolveCustomerCategory } from '@/utils/category';
+import {
+  computeOldestUnpaidBillDate,
+  resolveCustomerCategory,
+} from '@/utils/category';
 import { buildGirviWhatsAppText, calculateGirviInterest } from '@/utils/girvi';
 import {
   computeCustomerTotalsFromLedger,
@@ -132,6 +137,8 @@ function buildInitialDemoData(): {
         lastTransactionDate: now - 2 * day,
         createdAt: now - 30 * day,
         latestItemSummary: 'Mangalsutra (12 Dec 2026)',
+        oldestUnpaidBillDate: now - 15 * day,
+        hasEverDefaulted: false,
         billRefs: ['Book 1 • Bill #101'],
         nextCommitmentDate: now - 2 * day,
         commitmentNote: 'Fasal ke baad dene ka vaada',
@@ -158,6 +165,8 @@ function buildInitialDemoData(): {
         nextCommitmentDate: now + 3 * day,
         commitmentNote: 'Salary aane ke baad jama',
         pendingHardCopyCount: 1,
+        oldestUnpaidBillDate: now - 10 * day,
+        hasEverDefaulted: false,
       },
       {
         id: 'demo-c3',
@@ -180,6 +189,8 @@ function buildInitialDemoData(): {
         nextCommitmentDate: null,
         commitmentNote: '',
         pendingHardCopyCount: 0,
+        oldestUnpaidBillDate: null,
+        hasEverDefaulted: false,
       },
       {
         id: 'demo-c4',
@@ -202,6 +213,8 @@ function buildInitialDemoData(): {
         nextCommitmentDate: null,
         commitmentNote: '',
         pendingHardCopyCount: 0,
+        oldestUnpaidBillDate: now - 410 * day,
+        hasEverDefaulted: true,
       },
     ],
     transactions: {
@@ -477,6 +490,7 @@ interface ShopDataContextValue {
     customerId: string,
     manualCategory: CustomerCategory | null
   ) => Promise<void>;
+  clearCustomerDefaulterFlag: (customerId: string) => Promise<void>;
   addSale: (customerId: string, input: SaleInput) => Promise<string>;
   editSale: (customerId: string, txId: string, input: SaleInput) => Promise<void>;
   removeSale: (customerId: string, txId: string) => Promise<void>;
@@ -828,6 +842,14 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
     ): Customer => {
       const { totalBilled, totalPaid, balanceDue } = computeCustomerTotalsFromLedger(txs, pays);
       const perBillStatus = computePerBillLiveStatus(txs, pays);
+      const oldestUnpaidBillDate =
+        balanceDue > 0 ? computeOldestUnpaidBillDate(txs, pays) : null;
+      const isNowDefaulter =
+        balanceDue > 0 &&
+        oldestUnpaidBillDate !== null &&
+        Math.floor((startOfDayMs(Date.now()) - startOfDayMs(oldestUnpaidBillDate)) / 86_400_000) >
+          365;
+      const hasEverDefaulted = Boolean(customer.hasEverDefaulted) || isNowDefaulter;
       const metals = Array.from(
         new Set(txs.flatMap((t) => summarizeSaleMetals(t)))
       );
@@ -886,6 +908,8 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         nextCommitmentDate: earliestCommitmentTx?.commitmentDate ?? null,
         commitmentNote: earliestCommitmentTx?.commitmentNote ?? '',
         pendingHardCopyCount,
+        oldestUnpaidBillDate,
+        hasEverDefaulted,
         lastTransactionDate: maxDate,
         latestItemSummary: latestTx ? `${latestTx.itemName}` : undefined,
       };
@@ -1038,6 +1062,35 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
     },
     [uid, isDemoMode]
   );
+
+  const clearCustomerDefaulterFlag = useCallback(
+    async (customerId: string) => {
+      if (!uid) throw new Error('Not signed in');
+      if (isDemoMode) {
+        setDemoStore((prev) => ({
+          ...prev,
+          customers: prev.customers.map((c) =>
+            c.id === customerId ? { ...c, hasEverDefaulted: false } : c
+          ),
+        }));
+        return;
+      }
+      await resetCustomerDefaulterHistory(uid, customerId);
+    },
+    [uid, isDemoMode]
+  );
+
+  // Permanently persist sticky hasEverDefaulted=true as soon as any customer hits D
+  useEffect(() => {
+    if (!uid || isDemoMode || customers.length === 0) return;
+    for (const c of customers) {
+      if (c.hasEverDefaulted) continue;
+      const resolved = resolveCustomerCategory(c, anchorNowMs);
+      if (resolved.isStickyDefaulted) {
+        void markCustomerDefaulted(uid, c.id).catch(() => {});
+      }
+    }
+  }, [uid, isDemoMode, customers, anchorNowMs]);
 
   const addSale = useCallback(
     async (customerId: string, input: SaleInput) => {
@@ -1690,6 +1743,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         editCustomer,
         removeCustomer,
         updateCustomerCategory,
+        clearCustomerDefaulterFlag,
         addSale,
         editSale,
         removeSale,

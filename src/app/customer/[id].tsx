@@ -52,6 +52,7 @@ export default function CustomerDetailScreen() {
     reconcileCustomer,
     removeCustomer,
     updateCustomerCategory,
+    clearCustomerDefaulterFlag,
     removeSale,
     removePayment,
     toggleSaleHardCopy,
@@ -260,10 +261,30 @@ export default function CustomerDetailScreen() {
     displayBaaki,
     anchorNowMs
   );
+  const handleResetDefaulterFlag = () => {
+    confirmAction({
+      title: 'Defaulter History Hatayein?',
+      message: `Kya "${customer.name}" ka Sticky D (Defaulter) flag reset karna hai? Ye sirf tab karein jab galti se purani date darj ho gayi ho.`,
+      confirmText: 'Reset Flag',
+      destructive: true,
+      onConfirm: async () => {
+        try {
+          await clearCustomerDefaulterFlag(customer.id);
+          setCustomer((prev) => (prev ? { ...prev, hasEverDefaulted: false } : prev));
+          setCategoryModalVisible(false);
+        } catch (err) {
+          showAlert('Error', err instanceof Error ? err.message : 'Failed');
+        }
+      },
+    });
+  };
+
   const resolvedCategory = resolveCustomerCategory(
     {
       balanceDue: displayBaaki,
       lastTransactionDate: customer.lastTransactionDate,
+      oldestUnpaidBillDate: customer.oldestUnpaidBillDate,
+      hasEverDefaulted: customer.hasEverDefaulted,
       nextCommitmentDate: customer.nextCommitmentDate,
       manualCategory: customer.manualCategory,
     },
@@ -860,13 +881,22 @@ export default function CustomerDetailScreen() {
                   {CUSTOMER_CATEGORY_META[resolvedCategory.autoCategory].shortLabel}
                 </Text>
                 <Text style={styles.catOptionSub}>
-                  Lenden aur pending time ke hisab se automatic update hoga
+                  Sabse purane unpaid bill ke hisab se (ek baar D banne par clear hone par bhi D rahega)
                 </Text>
               </View>
               {!resolvedCategory.isManual && (
                 <Ionicons name="checkmark-circle" size={20} color={Palette.maroon} />
               )}
             </Pressable>
+
+            {customer.hasEverDefaulted && (
+              <View style={styles.stickyWarnBox}>
+                <Ionicons name="warning-outline" size={16} color={Palette.baakiRed} />
+                <Text style={styles.stickyWarnText}>
+                  Sticky Defaulter Record Active: Hisab clear hone par bhi Auto category D hi rahegi taaki future mein yaad rahe.
+                </Text>
+              </View>
+            )}
 
             {CUSTOMER_CATEGORY_OPTIONS.map((code) => {
               const meta = CUSTOMER_CATEGORY_META[code];
@@ -891,6 +921,17 @@ export default function CustomerDetailScreen() {
                 </Pressable>
               );
             })}
+
+            {customer.hasEverDefaulted && (
+              <Pressable
+                onPress={handleResetDefaulterFlag}
+                style={styles.resetFlagBtn}>
+                <Ionicons name="refresh-outline" size={16} color={Palette.baakiRed} />
+                <Text style={styles.resetFlagText}>
+                  Reset Defaulter History (Sirf galti se D hua ho toh)
+                </Text>
+              </Pressable>
+            )}
           </View>
         </View>
       </Modal>
@@ -1526,5 +1567,39 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: Palette.textSecondary,
     marginTop: 1,
+  },
+  stickyWarnBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    backgroundColor: Palette.baakiRedTint,
+    borderWidth: 1,
+    borderColor: '#F5C2C2',
+    borderRadius: Radii.md,
+    padding: Spacing.sm,
+  },
+  stickyWarnText: {
+    flex: 1,
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: Palette.baakiRed,
+    lineHeight: 16,
+  },
+  resetFlagBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 4,
+    paddingVertical: 10,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: '#F5C2C2',
+    backgroundColor: Palette.white,
+  },
+  resetFlagText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Palette.baakiRed,
   },
 });

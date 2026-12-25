@@ -42,10 +42,14 @@ import {
   sanitizeAlternatePhones,
   sanitizeIndianPhone,
   sanitizeRelations,
+  startOfDayMs,
   stripRelationPrefix,
   toEpochMs,
 } from '@/utils/format';
-import { isValidManualCategory } from '@/utils/category';
+import {
+  computeOldestUnpaidBillDate,
+  isValidManualCategory,
+} from '@/utils/category';
 import {
   computeCustomerTotalsFromLedger,
   computePerBillLiveStatus,
@@ -238,6 +242,13 @@ function mapCustomerDoc(id: string, data: Record<string, unknown>): Customer {
       Number.isFinite(Number(data.pendingHardCopyCount))
         ? Math.max(0, Math.round(Number(data.pendingHardCopyCount)))
         : undefined,
+    oldestUnpaidBillDate:
+      data.oldestUnpaidBillDate === undefined
+        ? undefined
+        : data.oldestUnpaidBillDate === null
+        ? null
+        : toEpochMs(data.oldestUnpaidBillDate),
+    hasEverDefaulted: Boolean(data.hasEverDefaulted ?? false),
     manualCategory: isValidManualCategory(data.manualCategory) ? data.manualCategory : null,
   };
 }
@@ -481,6 +492,8 @@ export async function createCustomer(uid: string, input: CustomerInput): Promise
     nextCommitmentDate: null,
     commitmentNote: '',
     pendingHardCopyCount: 0,
+    oldestUnpaidBillDate: null,
+    hasEverDefaulted: false,
     manualCategory: isValidManualCategory(input.manualCategory) ? input.manualCategory : null,
     lastTransactionDate: now,
     createdAt: now,
@@ -530,6 +543,21 @@ export async function setCustomerManualCategory(
   });
 }
 
+export async function markCustomerDefaulted(uid: string, customerId: string): Promise<void> {
+  await updateDoc(customerDocRef(uid, customerId), {
+    hasEverDefaulted: true,
+  });
+}
+
+export async function resetCustomerDefaulterHistory(
+  uid: string,
+  customerId: string
+): Promise<void> {
+  await updateDoc(customerDocRef(uid, customerId), {
+    hasEverDefaulted: false,
+  });
+}
+
 export async function deleteCustomerCascade(uid: string, customerId: string): Promise<void> {
   const db = getFirebaseDb();
   const [txSnap, paySnap] = await Promise.all([
@@ -572,6 +600,13 @@ export async function syncCustomerDerivedMetadata(uid: string, customerId: strin
     payments
   );
   const perBillStatus = computePerBillLiveStatus(sales, payments);
+  const oldestUnpaidBillDate =
+    balanceDue > 0 ? computeOldestUnpaidBillDate(sales, payments) : null;
+  const isNowDefaulter =
+    balanceDue > 0 &&
+    oldestUnpaidBillDate !== null &&
+    Math.floor((startOfDayMs(Date.now()) - startOfDayMs(oldestUnpaidBillDate)) / 86_400_000) >
+      365;
 
   const metalSet = new Set<string>();
   const billRefSet = new Set<string>();
@@ -627,6 +662,7 @@ export async function syncCustomerDerivedMetadata(uid: string, customerId: strin
     const cSnap = await tx.get(cRef);
     if (!cSnap.exists()) return;
     const fallbackCreated = toEpochMs(cSnap.data().createdAt);
+    const prevEverDefaulted = Boolean(cSnap.data().hasEverDefaulted ?? false);
     tx.update(cRef, {
       totalBilled,
       totalPaid,
@@ -643,6 +679,10 @@ export async function syncCustomerDerivedMetadata(uid: string, customerId: strin
           ? earliestCommitmentSale.commitmentNote || ''
           : '',
       pendingHardCopyCount,
+      oldestUnpaidBillDate: oldestUnpaidBillDate
+        ? Timestamp.fromMillis(oldestUnpaidBillDate)
+        : null,
+      hasEverDefaulted: prevEverDefaulted || isNowDefaulter,
       lastTransactionDate: Timestamp.fromMillis(maxDate || fallbackCreated),
       latestItemSummary: latestSale
         ? `${latestSale.itemName} (${formatDateDDMMMYYYY(latestSale.date)})`
@@ -757,6 +797,11 @@ export async function addSaleTransaction(
       const prevPendingHardCopy = Number.isFinite(Number(cData.pendingHardCopyCount))
         ? Math.max(0, Math.round(Number(cData.pendingHardCopyCount)))
         : null;
+      const prevOldestUnpaid =
+        cData.oldestUnpaidBillDate !== null && cData.oldestUnpaidBillDate !== undefined
+          ? toEpochMs(cData.oldestUnpaidBillDate, 0)
+          : 0;
+      const prevEverDefaulted = Boolean(cData.hasEverDefaulted ?? false);
 
       const nextBilled = roundMoney(prevBilled + totalAmount);
       const nextPaid = roundMoney(prevPaid + initialPaid + oldExchangeAmount);
@@ -782,8 +827,24 @@ export async function addSaleTransaction(
       }
 
       if (nextBalance <= 0) {
+        updateData.oldestUnpaidBillDate = null;
+      } else if (balanceAtPurchase > 0) {
+        const candidateOldest =
+          prevOldestUnpaid > 0 ? Math.min(prevOldestUnpaid, input.date) : input.date;
+        updateData.oldestUnpaidBillDate = Timestamp.fromMillis(candidateOldest);
+        const daysOld = Math.floor(
+          (startOfDayMs(Date.now()) - startOfDayMs(candidateOldest)) / 86_400_000
+        );
+        if (prevEverDefaulted || daysOld > 365) {
+          updateData.hasEverDefaulted = true;
+        }
+      }
+
+      if (nextBalance <= 0) {
         updateData.nextCommitmentDate = null;
         updateData.commitmentNote = '';
+        updateData.oldestUnpaidBillDate = null;
+        // Note: NEVER clear hasEverDefaulted when settling! Sticky D must remain.
       } else if (
         commitmentDateMs &&
         (!prevNextCommit || commitmentDateMs < prevNextCommit)
@@ -1031,6 +1092,8 @@ export async function addJamaPayment(
       if (nextBalance <= 0) {
         updateData.nextCommitmentDate = null;
         updateData.commitmentNote = '';
+        updateData.oldestUnpaidBillDate = null;
+        // Note: NEVER clear hasEverDefaulted when settling! Sticky D must remain.
       }
 
       tx.set(payRef, payPayload);

@@ -93,6 +93,8 @@ export interface Customer {
   nextCommitmentDate?: number | null; // Earliest unpaid bill commitment date (null when settled)
   commitmentNote?: string;
   pendingHardCopyCount?: number; // Undefined for legacy docs until first sync
+  oldestUnpaidBillDate?: number | null; // Earliest unpaid bill date; undefined on legacy docs, null when no unpaid bills
+  hasEverDefaulted?: boolean; // Sticky flag: once D (1+ yr unpaid bill), stays D even after full clearance
   manualCategory?: CustomerCategory | null; // Optional manual override; default Auto
 }
 

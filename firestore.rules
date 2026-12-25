@@ -51,6 +51,8 @@ service cloud.firestore {
           && (!('nextCommitmentDate' in request.resource.data) || isOptionalDate(request.resource.data.nextCommitmentDate))
           && (!('commitmentNote' in request.resource.data) || isBoundedString(request.resource.data.commitmentNote, 300))
           && (!('pendingHardCopyCount' in request.resource.data) || isNonNegNumber(request.resource.data.pendingHardCopyCount))
+          && (!('oldestUnpaidBillDate' in request.resource.data) || isOptionalDate(request.resource.data.oldestUnpaidBillDate))
+          && (!('hasEverDefaulted' in request.resource.data) || request.resource.data.hasEverDefaulted is bool)
           && (!('manualCategory' in request.resource.data) || request.resource.data.manualCategory == null || request.resource.data.manualCategory in ['A', 'B', 'C', 'D']);
 
         match /transactions/{txId} {
