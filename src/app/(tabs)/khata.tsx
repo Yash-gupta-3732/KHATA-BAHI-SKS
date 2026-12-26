@@ -22,6 +22,7 @@ export default function KhataScreen() {
   const {
     filteredCustomers,
     availableVillages,
+    availableYears,
     khataFilter,
     setKhataFilter,
     resetKhataFilter,
@@ -36,6 +37,7 @@ export default function KhataScreen() {
     if (khataFilter.status !== 'ALL') count += 1;
     if (khataFilter.category !== 'ALL') count += 1;
     if (khataFilter.metal !== 'ALL') count += 1;
+    if (khataFilter.year !== 'ALL') count += 1;
     if (khataFilter.dateRange !== 'ALL_TIME') count += 1;
     if (khataFilter.sortBy !== 'HIGHEST_BAAKI') count += 1;
     return count;
@@ -125,6 +127,48 @@ export default function KhataScreen() {
           })}
         </ScrollView>
 
+        {/* Quick Year Filter Bar */}
+        {availableYears.length > 0 && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.yearChipsScroll}>
+            <Pressable
+              onPress={() => setKhataFilter((p) => ({ ...p, year: 'ALL' }))}
+              style={[styles.yearChip, khataFilter.year === 'ALL' && styles.yearChipActive]}>
+              <Text
+                style={[
+                  styles.yearChipText,
+                  khataFilter.year === 'ALL' && styles.yearChipTextActive,
+                ]}>
+                All Years
+              </Text>
+            </Pressable>
+            {availableYears.map((yr) => {
+              const active = khataFilter.year === yr;
+              return (
+                <Pressable
+                  key={yr}
+                  onPress={() =>
+                    setKhataFilter((p) => ({
+                      ...p,
+                      year: active ? 'ALL' : yr,
+                    }))
+                  }
+                  style={[styles.yearChip, active && styles.yearChipActive]}>
+                  <Text
+                    style={[
+                      styles.yearChipText,
+                      active && styles.yearChipTextActive,
+                    ]}>
+                    {yr}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        )}
+
         {/* Filtered Summary Strip */}
         <View style={styles.summaryStrip}>
           <Text style={styles.summaryText}>
@@ -183,6 +227,7 @@ export default function KhataScreen() {
         visible={filterModalVisible}
         filter={khataFilter}
         villages={availableVillages}
+        years={availableYears}
         onClose={() => setFilterModalVisible(false)}
         onApply={setKhataFilter}
         onReset={resetKhataFilter}
@@ -280,6 +325,30 @@ const styles = StyleSheet.create({
   },
   chipTextActive: {
     color: Palette.white,
+  },
+  yearChipsScroll: {
+    gap: 6,
+    paddingBottom: Spacing.xs,
+  },
+  yearChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.goldTint,
+    borderWidth: 1,
+    borderColor: Palette.goldLight,
+  },
+  yearChipActive: {
+    backgroundColor: Palette.gold,
+    borderColor: Palette.goldDark,
+  },
+  yearChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.goldDark,
+  },
+  yearChipTextActive: {
+    color: Palette.maroonDark,
   },
   summaryStrip: {
     flexDirection: 'row',

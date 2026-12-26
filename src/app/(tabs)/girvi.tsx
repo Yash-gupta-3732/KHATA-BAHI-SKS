@@ -39,7 +39,20 @@ export default function GirviScreen() {
   const [search, setSearch] = useState('');
   const [statusTab, setStatusTab] = useState<StatusTab>('ACTIVE');
   const [metalFilter, setMetalFilter] = useState<'ALL' | GirviMetal>('ALL');
+  const [yearFilter, setYearFilter] = useState<string>('ALL');
   const [anchorNowMs] = useState(() => Date.now());
+
+  const availableYears = useMemo(() => {
+    const set = new Set<number>([new Date(anchorNowMs).getFullYear()]);
+    for (const g of girviEntries) {
+      if (g.girviDate) set.add(new Date(g.girviDate).getFullYear());
+      if (g.releaseDate) set.add(new Date(g.releaseDate).getFullYear());
+    }
+    return Array.from(set)
+      .filter((y) => Number.isFinite(y) && y >= 2000 && y <= 2100)
+      .sort((a, b) => b - a)
+      .map(String);
+  }, [girviEntries, anchorNowMs]);
 
   const filteredEntries = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -48,13 +61,21 @@ export default function GirviScreen() {
       if (statusTab === 'RELEASED' && g.status !== 'RELEASED') return false;
       if (statusTab === 'COPY_PENDING' && g.hardCopyAdded) return false;
       if (metalFilter !== 'ALL' && g.metal !== metalFilter) return false;
+      if (yearFilter !== 'ALL') {
+        const targetYear = Number(yearFilter);
+        const matchGirvi =
+          g.girviDate && new Date(g.girviDate).getFullYear() === targetYear;
+        const matchRelease =
+          g.releaseDate && new Date(g.releaseDate).getFullYear() === targetYear;
+        if (!matchGirvi && !matchRelease) return false;
+      }
       if (q) {
         const hay = `${g.customerName} ${g.fatherName} ${getAllCustomerRelations(g).map((r) => r.name).join(' ')} ${g.village} ${g.paraMohalla || ''} ${g.landmark || ''} ${getAllPhones(g).join(' ')} ${g.aadhaarNo || ''} ${g.packetNo || ''} ${g.itemName}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [girviEntries, search, statusTab, metalFilter]);
+  }, [girviEntries, search, statusTab, metalFilter, yearFilter]);
 
   const handleToggleCopy = async (entry: GirviEntry) => {
     try {
@@ -340,6 +361,42 @@ export default function GirviScreen() {
             );
           })}
         </ScrollView>
+
+        {availableYears.length > 0 && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipsScroll}>
+            <Pressable
+              onPress={() => setYearFilter('ALL')}
+              style={[styles.yearChip, yearFilter === 'ALL' && styles.yearChipActive]}>
+              <Text
+                style={[
+                  styles.yearChipText,
+                  yearFilter === 'ALL' && styles.yearChipTextActive,
+                ]}>
+                All Years
+              </Text>
+            </Pressable>
+            {availableYears.map((yr) => {
+              const active = yearFilter === yr;
+              return (
+                <Pressable
+                  key={yr}
+                  onPress={() => setYearFilter((prev) => (prev === yr ? 'ALL' : yr))}
+                  style={[styles.yearChip, active && styles.yearChipActive]}>
+                  <Text
+                    style={[
+                      styles.yearChipText,
+                      active && styles.yearChipTextActive,
+                    ]}>
+                    {yr}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        )}
       </View>
 
       <FlatList
@@ -458,6 +515,26 @@ const styles = StyleSheet.create({
     borderColor: Palette.goldDark,
   },
   goldChipTextActive: {
+    color: Palette.maroonDark,
+  },
+  yearChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.goldTint,
+    borderWidth: 1,
+    borderColor: Palette.goldLight,
+  },
+  yearChipActive: {
+    backgroundColor: Palette.gold,
+    borderColor: Palette.goldDark,
+  },
+  yearChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.goldDark,
+  },
+  yearChipTextActive: {
     color: Palette.maroonDark,
   },
   listContent: {

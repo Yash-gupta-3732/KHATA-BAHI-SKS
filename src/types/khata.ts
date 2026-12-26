@@ -171,6 +171,7 @@ export interface KhataFilterState {
   status: KhataStatusFilter;
   category: CustomerCategoryFilter;
   metal: KhataMetalFilter;
+  year: string; // 'ALL' or 4-digit year string e.g. '2026'
   dateRange: KhataDateRangeFilter;
   customStartDate: number | null;
   customEndDate: number | null;

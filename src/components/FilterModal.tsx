@@ -24,6 +24,7 @@ interface FilterModalProps {
   visible: boolean;
   filter: KhataFilterState;
   villages: string[];
+  years: string[];
   onClose: () => void;
   onApply: (next: KhataFilterState) => void;
   onReset: () => void;
@@ -71,6 +72,7 @@ export function FilterModal({
   visible,
   filter,
   villages,
+  years,
   onClose,
   onApply,
   onReset,
@@ -191,6 +193,32 @@ export function FilterModal({
                     style={[styles.chip, active && styles.chipActive]}>
                     <Text style={[styles.chipText, active && styles.chipTextActive]}>
                       {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {/* Year Filter */}
+            <Text style={styles.sectionLabel}>Year (Saal)</Text>
+            <View style={styles.chipGrid}>
+              <Pressable
+                onPress={() => setDraft((p) => ({ ...p, year: 'ALL' }))}
+                style={[styles.chip, draft.year === 'ALL' && styles.chipActive]}>
+                <Text
+                  style={[styles.chipText, draft.year === 'ALL' && styles.chipTextActive]}>
+                  All Years
+                </Text>
+              </Pressable>
+              {years.map((yr) => {
+                const active = draft.year === yr;
+                return (
+                  <Pressable
+                    key={yr}
+                    onPress={() => setDraft((p) => ({ ...p, year: yr }))}
+                    style={[styles.chip, active && styles.chipActive]}>
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                      {yr}
                     </Text>
                   </Pressable>
                 );

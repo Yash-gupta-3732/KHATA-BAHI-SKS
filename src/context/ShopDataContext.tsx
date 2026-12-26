@@ -104,6 +104,7 @@ export const DEFAULT_KHATA_FILTER: KhataFilterState = {
   status: 'ALL',
   category: 'ALL',
   metal: 'ALL',
+  year: 'ALL',
   dateRange: 'ALL_TIME',
   customStartDate: null,
   customEndDate: null,
@@ -477,6 +478,7 @@ interface ShopDataContextValue {
   villageSummaries: VillageSummary[];
   availableVillages: string[];
   availableParaMohallas: string[];
+  availableYears: string[];
   khataFilter: KhataFilterState;
   setKhataFilter: React.Dispatch<React.SetStateAction<KhataFilterState>>;
   resetKhataFilter: () => void;
@@ -758,6 +760,19 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [customers]);
 
+  const availableYears = useMemo(() => {
+    const set = new Set<number>([new Date(anchorNowMs).getFullYear()]);
+    for (const c of customers) {
+      if (c.lastTransactionDate) set.add(new Date(c.lastTransactionDate).getFullYear());
+      if (c.createdAt) set.add(new Date(c.createdAt).getFullYear());
+      if (c.oldestUnpaidBillDate) set.add(new Date(c.oldestUnpaidBillDate).getFullYear());
+    }
+    return Array.from(set)
+      .filter((y) => Number.isFinite(y) && y >= 2000 && y <= 2100)
+      .sort((a, b) => b - a)
+      .map(String);
+  }, [customers, anchorNowMs]);
+
   const filteredCustomers = useMemo(() => {
     const q = khataFilter.search.trim().toLowerCase();
     const now = anchorNowMs;
@@ -797,6 +812,18 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
       if (khataFilter.metal === 'Gold' && !c.metalsPurchased.includes('Gold')) return false;
       if (khataFilter.metal === 'Silver' && !c.metalsPurchased.includes('Silver')) return false;
       if (khataFilter.metal === 'Old Exchange' && !c.hasOldExchange) return false;
+
+      if (khataFilter.year !== 'ALL') {
+        const targetYear = Number(khataFilter.year);
+        const matchLast =
+          c.lastTransactionDate && new Date(c.lastTransactionDate).getFullYear() === targetYear;
+        const matchCreated =
+          c.createdAt && new Date(c.createdAt).getFullYear() === targetYear;
+        const matchOldestUnpaid =
+          c.oldestUnpaidBillDate &&
+          new Date(c.oldestUnpaidBillDate).getFullYear() === targetYear;
+        if (!matchLast && !matchCreated && !matchOldestUnpaid) return false;
+      }
 
       const d = c.lastTransactionDate;
       if (khataFilter.dateRange === 'TODAY' && d < todayStart) return false;
@@ -1734,6 +1761,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         villageSummaries,
         availableVillages,
         availableParaMohallas,
+        availableYears,
         khataFilter,
         setKhataFilter,
         resetKhataFilter,
