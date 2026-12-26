@@ -45,9 +45,9 @@ export function getGirviLineItems(entry: GirviEntry): GirviLineItem[] {
 }
 
 /**
- * Computes Simple Interest (Sadharan Byaj) using the full-month ceiling rule:
- * Even 1 day into the next month charges the FULL next month's interest.
- * Example: 0 days => 0 months, 1–30 days => 1 month, 31 days (1m 1d) => 2 months!
+ * Computes Simple Interest (Sadharan Byaj) using the full-month ceiling rule
+ * with a minimum 1 full month charge:
+ * Even same-day (0 days) or 1 day charges 1 full month; 31 days (1m 1d) => 2 months!
  */
 export function calculateGirviInterest(
   principalAmount: number,
@@ -65,7 +65,7 @@ export function calculateGirviInterest(
   );
   const months = Math.floor(daysElapsed / 30);
   const remainingDays = daysElapsed % 30;
-  const chargedMonths = daysElapsed === 0 ? 0 : Math.ceil(daysElapsed / 30);
+  const chargedMonths = Math.max(1, Math.ceil(daysElapsed / 30));
 
   let durationLabel = 'Aaj';
   if (daysElapsed > 0) {

@@ -634,7 +634,7 @@ export default function AddOrEditGirviScreen() {
           )}
 
           <Text style={styles.infoNote}>
-            Byaj Rule: 1 din bhi late hone par agle poore mahine ka byaj judega (e.g., 1 mahina 1 din = 2 mahine ka byaj). Ek baar mein pura jama hoga.
+            Byaj Rule: Usi din ya 1 din mein bhi chhudane par minimum 1 poore mahine ka byaj lagega; 1 din late hone par agle poore mahine ka byaj judega (e.g., 1 mahina 1 din = 2 mahine).
           </Text>
         </View>
 
