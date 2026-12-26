@@ -30,7 +30,7 @@ import {
   maskAadhaar,
   parsePositiveNumber,
 } from '@/utils/format';
-import { calculateGirviInterest } from '@/utils/girvi';
+import { calculateGirviInterest, getGirviLineItems } from '@/utils/girvi';
 
 const RELEASE_MODES: PaymentMode[] = ['Cash', 'UPI', 'Bank Transfer'];
 
@@ -355,19 +355,19 @@ export default function GirviDetailScreen() {
             <Text style={styles.infoVal}>{entry.interestRateMonthly}% prati mahina</Text>
           </View>
           <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Girvi Date</Text>
+            <Text style={styles.infoLabel}>Girvi Date (Kis din paisa diya)</Text>
             <Text style={styles.infoVal}>{formatDateDDMMMYYYY(entry.girviDate)}</Text>
           </View>
           {isReleased && entry.releaseDate ? (
             <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>Release Date</Text>
+              <Text style={styles.infoLabel}>Release Date (Kab chhudaya)</Text>
               <Text style={styles.infoVal}>{formatDateDDMMMYYYY(entry.releaseDate)}</Text>
             </View>
           ) : null}
           <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Samay (Duration)</Text>
+            <Text style={styles.infoLabel}>Samay (Full Month Rule)</Text>
             <Text style={styles.infoVal}>
-              {calc.durationLabel} ({calc.daysElapsed} din)
+              {calc.durationLabel} → {calc.billingLabel}
             </Text>
           </View>
           <View style={styles.infoRow}>
@@ -499,20 +499,23 @@ export default function GirviDetailScreen() {
 
         {/* Item Card */}
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Girvi Saman Vivaran</Text>
+          <Text style={styles.sectionTitle}>
+            Girvi Saman Vivaran ({getGirviLineItems(entry).length})
+          </Text>
+          {getGirviLineItems(entry).map((it, idx) => (
+            <View key={`${idx}-${it.name}`} style={styles.infoRow}>
+              <Text style={styles.infoLabel}>
+                Saman #{idx + 1}: {it.name}
+              </Text>
+              <Text style={styles.infoVal}>
+                {it.metal}
+                {it.purity ? ` ${it.purity}` : ''}
+                {it.weightGrams ? ` • ${it.weightGrams} g` : ''}
+              </Text>
+            </View>
+          ))}
           <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Saman</Text>
-            <Text style={styles.infoVal}>{entry.itemName}</Text>
-          </View>
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Metal / Purity</Text>
-            <Text style={styles.infoVal}>
-              {entry.metal}
-              {entry.purity ? ` • ${entry.purity}` : ''}
-            </Text>
-          </View>
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Weight (Vajan)</Text>
+            <Text style={styles.infoLabel}>Kul Weight (Total Vajan)</Text>
             <Text style={styles.infoVal}>
               {entry.weightGrams ? `${entry.weightGrams} g` : '-'}
             </Text>
@@ -551,8 +554,8 @@ export default function GirviDetailScreen() {
               {releaseCalc && (
                 <View style={styles.releasePreview}>
                   <Text style={styles.releasePreviewLine}>
-                    Mool: {formatINR(entry.principalAmount)} + Byaj ({releaseCalc.durationLabel}):{' '}
-                    {formatINR(releaseCalc.interestAmount)}
+                    Mool: {formatINR(entry.principalAmount)} + Byaj ({releaseCalc.durationLabel} →{' '}
+                    {releaseCalc.billingLabel}): {formatINR(releaseCalc.interestAmount)}
                   </Text>
                   <Text style={styles.releasePreviewTotal}>
                     Auto Total: {formatINR(releaseCalc.totalPayable)}

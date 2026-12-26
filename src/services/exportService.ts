@@ -20,7 +20,7 @@ import {
   maskAadhaar,
 } from '@/utils/format';
 import { resolveCustomerCategory } from '@/utils/category';
-import { calculateGirviInterest } from '@/utils/girvi';
+import { calculateGirviInterest, getGirviLineItems } from '@/utils/girvi';
 import {
   buildUnifiedJamaTimeline,
   computeCustomerTotalsFromLedger,
@@ -780,6 +780,18 @@ export async function exportGirviCsvBackup(entries: GirviEntry[]): Promise<void>
       g.girviDate,
       g.status === 'RELEASED' && g.releaseDate ? g.releaseDate : Date.now()
     );
+    const items = getGirviLineItems(g);
+    const itemsText =
+      items.length > 1
+        ? items
+            .map((it) => {
+              const tags = [it.metal, it.purity || '', it.weightGrams ? `${it.weightGrams}g` : '']
+                .filter(Boolean)
+                .join(' ');
+              return `${it.name}${tags ? ` (${tags})` : ''}`;
+            })
+            .join(' | ')
+        : g.itemName;
     return [
       g.id,
       g.packetNo || '',
@@ -791,7 +803,7 @@ export async function exportGirviCsvBackup(entries: GirviEntry[]): Promise<void>
       g.landmark || '',
       getAllPhones(g).join(' / '),
       maskAadhaar(g.aadhaarNo),
-      g.itemName,
+      itemsText,
       g.metal,
       g.purity || '',
       g.weightGrams,
@@ -828,6 +840,17 @@ export async function generateAndShareGirviPdf(
     entry.girviDate,
     asOfMs
   );
+  const girviItems = getGirviLineItems(entry);
+  const girviItemsHtml = girviItems
+    .map((it, idx) => {
+      const tags = [it.metal, it.purity || '', it.weightGrams ? `${it.weightGrams}g` : '']
+        .filter(Boolean)
+        .join(' • ');
+      return `<tr><td class="label">Saman #${idx + 1}</td><td class="val">${escapeHtml(it.name)}${
+        tags ? ` <span style="font-weight:500;color:#4D6169;">(${escapeHtml(tags)})</span>` : ''
+      }</td></tr>`;
+    })
+    .join('');
   const interestVal = isReleased
     ? entry.releaseInterestAmount ?? calc.interestAmount
     : calc.interestAmount;
@@ -899,23 +922,22 @@ export async function generateAndShareGirviPdf(
           ${entry.landmark ? `<div class="sub">Ghar ke paas: ${escapeHtml(entry.landmark)}</div>` : ''}
         </div>
 
-        <h3>Girvi Saman Vivaran</h3>
+        <h3>Girvi Saman Vivaran (${girviItems.length})</h3>
         <table>
-          <tr><td class="label">Saman (Item)</td><td class="val">${escapeHtml(entry.itemName)}</td></tr>
-          <tr><td class="label">Metal / Purity</td><td class="val">${escapeHtml(entry.metal)}${entry.purity ? ` • ${escapeHtml(entry.purity)}` : ''}</td></tr>
-          <tr><td class="label">Weight (Vajan)</td><td class="val">${entry.weightGrams ? `${entry.weightGrams} gram` : '-'}</td></tr>
+          ${girviItemsHtml}
+          <tr><td class="label">Kul Weight (Total Vajan)</td><td class="val">${entry.weightGrams ? `${entry.weightGrams} gram` : '-'}</td></tr>
           ${entry.packetNo ? `<tr><td class="label">Packet / Potli No.</td><td class="val">${escapeHtml(entry.packetNo)}</td></tr>` : ''}
-          <tr><td class="label">Girvi Date</td><td class="val">${escapeHtml(formatDateDDMMMYYYY(entry.girviDate))}</td></tr>
-          ${isReleased && entry.releaseDate ? `<tr><td class="label">Release Date</td><td class="val">${escapeHtml(formatDateDDMMMYYYY(entry.releaseDate))}</td></tr>` : ''}
-          <tr><td class="label">Samay (Duration)</td><td class="val">${escapeHtml(calc.durationLabel)} (${calc.daysElapsed} din)</td></tr>
+          <tr><td class="label">Girvi Date (Kis din paisa diya)</td><td class="val">${escapeHtml(formatDateDDMMMYYYY(entry.girviDate))}</td></tr>
+          ${isReleased && entry.releaseDate ? `<tr><td class="label">Release Date (Kab chhudaya)</td><td class="val">${escapeHtml(formatDateDDMMMYYYY(entry.releaseDate))}</td></tr>` : ''}
+          <tr><td class="label">Samay (Duration)</td><td class="val">${escapeHtml(calc.durationLabel)} (${calc.daysElapsed} din → ${escapeHtml(calc.billingLabel)})</td></tr>
           ${entry.commitmentDate ? `<tr><td class="label">Vaada Date</td><td class="val">${escapeHtml(formatDateDDMMMYYYY(entry.commitmentDate))}</td></tr>` : ''}
           ${entry.notes ? `<tr><td class="label">Notes</td><td class="val">${escapeHtml(entry.notes)}</td></tr>` : ''}
         </table>
 
         <div class="final-box">
-          <div class="final-row"><span>Mool Rashi (Principal)</span><strong>${formatINR(entry.principalAmount)}</strong></div>
-          <div class="final-row"><span>Byaj Dar (Simple Interest)</span><strong>${entry.interestRateMonthly}% prati mahina</strong></div>
-          <div class="final-row"><span>${isReleased ? 'Byaj Jama' : 'Ab tak ka Byaj'} (${escapeHtml(calc.durationLabel)})</span><strong>+${formatINR(interestVal)}</strong></div>
+          <div class="final-row"><span>Mool Rashi (Total Principal)</span><strong>${formatINR(entry.principalAmount)}</strong></div>
+          <div class="final-row"><span>Byaj Dar (Simple • Full Month)</span><strong>${entry.interestRateMonthly}% prati mahina</strong></div>
+          <div class="final-row"><span>${isReleased ? 'Byaj Jama' : 'Ab tak ka Byaj'} (${escapeHtml(calc.billingLabel)})</span><strong>+${formatINR(interestVal)}</strong></div>
           <div class="divider"></div>
           <div class="net-row">
             <span class="net-label">${isReleased ? `Kul Jama Paid${entry.releaseMode ? ` (${escapeHtml(entry.releaseMode)})` : ''}` : 'Kul Chhudwane ki Rashi'}</span>

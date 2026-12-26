@@ -15,6 +15,7 @@ import { writeCachedGirvi } from '@/services/offlineCache';
 import {
   CustomerRelation,
   GirviEntry,
+  GirviLineItem,
   GirviMetal,
   GirviStatus,
   PaymentMode,
@@ -45,6 +46,7 @@ export interface GirviInput {
   aadhaarNo?: string;
   packetNo?: string;
   itemName: string;
+  items?: GirviLineItem[];
   metal: GirviMetal;
   purity?: string;
   weightGrams: number | null;
@@ -55,6 +57,13 @@ export interface GirviInput {
   commitmentNote?: string;
   notes: string;
   hardCopyAdded?: boolean;
+  // Optional release fields when recording an already-released girvi from form
+  status?: GirviStatus;
+  releaseDate?: number | null;
+  releaseInterestAmount?: number | null;
+  releaseTotalPaid?: number | null;
+  releaseMode?: PaymentMode | null;
+  releaseNotes?: string;
 }
 
 export interface GirviReleaseInput {
@@ -106,6 +115,21 @@ function mapGirviDoc(id: string, data: Record<string, unknown>): GirviEntry {
   const status: GirviStatus = data.status === 'RELEASED' ? 'RELEASED' : 'ACTIVE';
 
   const cleanPhone = sanitizeIndianPhone(String(data.phone ?? ''));
+  const rawItems = Array.isArray(data.items) ? data.items : null;
+  const items: GirviLineItem[] | undefined = rawItems
+    ? rawItems
+        .filter((it): it is Record<string, unknown> => Boolean(it && typeof it === 'object'))
+        .map((it) => ({
+          name: String(it.name ?? '').trim() || 'Item',
+          metal: (it.metal === 'Silver' || it.metal === 'Other' ? it.metal : 'Gold') as GirviMetal,
+          purity: it.purity ? String(it.purity).trim() : '',
+          weightGrams:
+            it.weightGrams !== null && it.weightGrams !== undefined && Number(it.weightGrams) > 0
+              ? Number(it.weightGrams)
+              : null,
+        }))
+    : undefined;
+
   return {
     id,
     customerName: String(data.customerName ?? ''),
@@ -125,6 +149,7 @@ function mapGirviDoc(id: string, data: Record<string, unknown>): GirviEntry {
     aadhaarNo: sanitizeAadhaar(String(data.aadhaarNo ?? '')),
     packetNo: data.packetNo ? String(data.packetNo).trim() : '',
     itemName: String(data.itemName ?? ''),
+    items,
     metal,
     purity: data.purity ? String(data.purity).trim() : '',
     weightGrams:
@@ -204,6 +229,32 @@ export async function createGirviEntry(uid: string, input: GirviInput): Promise<
       ? input.commitmentDate
       : null;
 
+  const normalizedItems: GirviLineItem[] = (
+    input.items && input.items.length > 0
+      ? input.items
+      : [
+          {
+            name: input.itemName.trim(),
+            metal: input.metal,
+            purity: (input.purity || '').trim(),
+            weightGrams: input.weightGrams,
+          },
+        ]
+  ).map((it) => ({
+    name: it.name.trim(),
+    metal: it.metal,
+    purity: (it.purity || '').trim(),
+    weightGrams:
+      it.weightGrams !== null && it.weightGrams !== undefined && it.weightGrams > 0
+        ? it.weightGrams
+        : null,
+  }));
+  const derivedItemName = (
+    input.itemName.trim() || normalizedItems.map((i) => i.name).join(', ')
+  ).slice(0, 200);
+  const totalWeight = normalizedItems.reduce((sum, it) => sum + (it.weightGrams ?? 0), 0);
+  const isReleased = input.status === 'RELEASED' && Boolean(input.releaseDate);
+
   await commitFast(
     setDoc(newRef, {
       customerName: input.customerName.trim(),
@@ -217,11 +268,11 @@ export async function createGirviEntry(uid: string, input: GirviInput): Promise<
       alternatePhones: sanitizeAlternatePhones(input.alternatePhones, input.phone),
       aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
       packetNo: (input.packetNo || '').trim(),
-      itemName: input.itemName.trim(),
-      metal: input.metal,
-      purity: (input.purity || '').trim(),
-      weightGrams:
-        input.weightGrams !== null && input.weightGrams > 0 ? input.weightGrams : null,
+      itemName: derivedItemName,
+      items: normalizedItems,
+      metal: normalizedItems[0]?.metal ?? input.metal,
+      purity: normalizedItems[0]?.purity ?? (input.purity || '').trim(),
+      weightGrams: totalWeight > 0 ? roundMoney(totalWeight) : null,
       principalAmount: roundMoney(input.principalAmount),
       interestRateMonthly: Number(input.interestRateMonthly),
       girviDate: Timestamp.fromMillis(input.girviDate),
@@ -229,12 +280,18 @@ export async function createGirviEntry(uid: string, input: GirviInput): Promise<
       commitmentNote: commitmentDateMs ? (input.commitmentNote || '').trim().slice(0, 300) : '',
       notes: input.notes.trim(),
       hardCopyAdded: Boolean(input.hardCopyAdded ?? false),
-      status: 'ACTIVE' as const,
-      releaseDate: null,
-      releaseInterestAmount: null,
-      releaseTotalPaid: null,
-      releaseMode: null,
-      releaseNotes: '',
+      status: isReleased ? ('RELEASED' as const) : ('ACTIVE' as const),
+      releaseDate: isReleased && input.releaseDate ? Timestamp.fromMillis(input.releaseDate) : null,
+      releaseInterestAmount:
+        isReleased && input.releaseInterestAmount !== null && input.releaseInterestAmount !== undefined
+          ? roundMoney(input.releaseInterestAmount)
+          : null,
+      releaseTotalPaid:
+        isReleased && input.releaseTotalPaid !== null && input.releaseTotalPaid !== undefined
+          ? roundMoney(input.releaseTotalPaid)
+          : null,
+      releaseMode: isReleased ? input.releaseMode ?? 'Cash' : null,
+      releaseNotes: isReleased ? (input.releaseNotes || '').trim() : '',
       createdAt: now,
       updatedAt: now,
     }),
@@ -266,7 +323,31 @@ export async function updateGirviEntry(
       ? input.commitmentDate
       : null;
 
-  await updateDoc(girviDocRef(uid, girviId), {
+  const normalizedItems: GirviLineItem[] = (
+    input.items && input.items.length > 0
+      ? input.items
+      : [
+          {
+            name: input.itemName.trim(),
+            metal: input.metal,
+            purity: (input.purity || '').trim(),
+            weightGrams: input.weightGrams,
+          },
+        ]
+  ).map((it) => ({
+    name: it.name.trim(),
+    metal: it.metal,
+    purity: (it.purity || '').trim(),
+    weightGrams:
+      it.weightGrams !== null && it.weightGrams !== undefined && it.weightGrams > 0
+        ? it.weightGrams
+        : null,
+  }));
+  const derivedItemName = (
+    input.itemName.trim() || normalizedItems.map((i) => i.name).join(', ')
+  ).slice(0, 200);
+  const totalWeight = normalizedItems.reduce((sum, it) => sum + (it.weightGrams ?? 0), 0);
+  const updateData: Record<string, unknown> = {
     customerName: input.customerName.trim(),
     relationType,
     fatherName,
@@ -278,11 +359,11 @@ export async function updateGirviEntry(
     alternatePhones: sanitizeAlternatePhones(input.alternatePhones, input.phone),
     aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
     packetNo: (input.packetNo || '').trim(),
-    itemName: input.itemName.trim(),
-    metal: input.metal,
-    purity: (input.purity || '').trim(),
-    weightGrams:
-      input.weightGrams !== null && input.weightGrams > 0 ? input.weightGrams : null,
+    itemName: derivedItemName,
+    items: normalizedItems,
+    metal: normalizedItems[0]?.metal ?? input.metal,
+    purity: normalizedItems[0]?.purity ?? (input.purity || '').trim(),
+    weightGrams: totalWeight > 0 ? roundMoney(totalWeight) : null,
     principalAmount: roundMoney(input.principalAmount),
     interestRateMonthly: Number(input.interestRateMonthly),
     girviDate: Timestamp.fromMillis(input.girviDate),
@@ -291,7 +372,31 @@ export async function updateGirviEntry(
     notes: input.notes.trim(),
     hardCopyAdded: Boolean(input.hardCopyAdded ?? false),
     updatedAt: Timestamp.now(),
-  });
+  };
+
+  if (input.status === 'RELEASED' && input.releaseDate) {
+    updateData.status = 'RELEASED';
+    updateData.releaseDate = Timestamp.fromMillis(input.releaseDate);
+    updateData.releaseInterestAmount =
+      input.releaseInterestAmount !== null && input.releaseInterestAmount !== undefined
+        ? roundMoney(input.releaseInterestAmount)
+        : null;
+    updateData.releaseTotalPaid =
+      input.releaseTotalPaid !== null && input.releaseTotalPaid !== undefined
+        ? roundMoney(input.releaseTotalPaid)
+        : null;
+    updateData.releaseMode = input.releaseMode ?? 'Cash';
+    updateData.releaseNotes = (input.releaseNotes || '').trim();
+  } else if (input.status === 'ACTIVE') {
+    updateData.status = 'ACTIVE';
+    updateData.releaseDate = null;
+    updateData.releaseInterestAmount = null;
+    updateData.releaseTotalPaid = null;
+    updateData.releaseMode = null;
+    updateData.releaseNotes = '';
+  }
+
+  await commitFast(updateDoc(girviDocRef(uid, girviId), updateData), 'Girvi Sync Error');
 }
 
 export async function releaseGirviEntry(

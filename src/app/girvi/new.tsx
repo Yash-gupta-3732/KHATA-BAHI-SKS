@@ -22,8 +22,10 @@ import {
   CustomerRelation,
   GIRVI_METAL_OPTIONS,
   GIRVI_RATE_PRESETS,
+  GirviLineItem,
   GirviMetal,
   JEWELLERY_ITEM_SUGGESTIONS,
+  PaymentMode,
 } from '@/types/khata';
 import { showAlert } from '@/utils/dialogs';
 import {
@@ -40,6 +42,30 @@ import {
   sanitizeIndianPhone,
   sanitizeRelations,
 } from '@/utils/format';
+import { calculateGirviInterest, getGirviLineItems } from '@/utils/girvi';
+import { roundMoney } from '@/utils/ledger';
+
+interface GirviItemDraft {
+  key: string;
+  name: string;
+  metal: GirviMetal;
+  purity: string;
+  weightText: string;
+}
+
+const RELEASE_MODES: PaymentMode[] = ['Cash', 'UPI', 'Bank Transfer'];
+
+let rowCounter = 1;
+function makeEmptyGirviRow(): GirviItemDraft {
+  rowCounter += 1;
+  return {
+    key: `g-row-${rowCounter}`,
+    name: '',
+    metal: 'Gold',
+    purity: '22K',
+    weightText: '',
+  };
+}
 
 export default function AddOrEditGirviScreen() {
   const router = useRouter();
@@ -75,12 +101,16 @@ export default function AddOrEditGirviScreen() {
   const [aadhaarNo, setAadhaarNo] = useState(existing?.aadhaarNo ?? '');
 
   const [packetNo, setPacketNo] = useState(existing?.packetNo ?? '');
-  const [itemName, setItemName] = useState(existing?.itemName ?? '');
-  const [metal, setMetal] = useState<GirviMetal>(existing?.metal ?? 'Gold');
-  const [purity, setPurity] = useState(existing?.purity ?? (existing ? '' : '22K'));
-  const [weightText, setWeightText] = useState(
-    existing?.weightGrams ? String(existing.weightGrams) : ''
-  );
+  const [itemRows, setItemRows] = useState<GirviItemDraft[]>(() => {
+    if (!existing) return [makeEmptyGirviRow()];
+    return getGirviLineItems(existing).map((it, idx) => ({
+      key: `edit-g-${existing.id}-${idx}`,
+      name: it.name,
+      metal: it.metal,
+      purity: it.purity || '',
+      weightText: it.weightGrams ? String(it.weightGrams) : '',
+    }));
+  });
 
   const [girviDateMs, setGirviDateMs] = useState(() => existing?.girviDate ?? Date.now());
   const [principalText, setPrincipalText] = useState(
@@ -98,6 +128,20 @@ export default function AddOrEditGirviScreen() {
       : ''
   );
 
+  // Optional "Grahak Girvi Kab Chhodwaya" (Release Date)
+  const [releaseDateMs, setReleaseDateMs] = useState<number | null>(
+    existing?.status === 'RELEASED' && existing.releaseDate ? existing.releaseDate : null
+  );
+  const [releasePaidText, setReleasePaidText] = useState(
+    existing?.status === 'RELEASED' && existing.releaseTotalPaid
+      ? String(existing.releaseTotalPaid)
+      : ''
+  );
+  const [releaseMode, setReleaseMode] = useState<PaymentMode>(
+    existing?.releaseMode ?? 'Cash'
+  );
+  const [releaseNotes, setReleaseNotes] = useState(existing?.releaseNotes ?? '');
+
   const [commitmentDateMs, setCommitmentDateMs] = useState<number | null>(
     existing?.commitmentDate ?? null
   );
@@ -105,6 +149,7 @@ export default function AddOrEditGirviScreen() {
   const [notes, setNotes] = useState(existing?.notes ?? '');
   const [hardCopyAdded, setHardCopyAdded] = useState(Boolean(existing?.hardCopyAdded));
   const [saving, setSaving] = useState(false);
+  const [defaultNowMs] = useState(() => Date.now());
 
   const rateValue =
     rateMode === '2'
@@ -115,13 +160,20 @@ export default function AddOrEditGirviScreen() {
   const principalVal = parsePositiveNumber(principalText);
   const monthlyInterestPreview = Math.round(principalVal * (rateValue / 100));
 
+  const releaseCalc = useMemo(() => {
+    if (!releaseDateMs || principalVal <= 0 || rateValue <= 0) return null;
+    return calculateGirviInterest(principalVal, rateValue, girviDateMs, releaseDateMs);
+  }, [releaseDateMs, principalVal, rateValue, girviDateMs]);
+
+  const totalWeightPreview = roundMoney(
+    itemRows.reduce((sum, r) => sum + parsePositiveNumber(r.weightText), 0)
+  );
+
   const matchingSuggestions = useMemo(() => {
     if (isEditing) return [];
     const q = customerName.trim().toLowerCase();
     if (q.length < 2) return [];
-    return customers
-      .filter((c) => c.name.toLowerCase().includes(q))
-      .slice(0, 4);
+    return customers.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 4);
   }, [customers, customerName, isEditing]);
 
   const applyExistingCustomer = (c: Customer) => {
@@ -136,17 +188,49 @@ export default function AddOrEditGirviScreen() {
     setAadhaarNo(c.aadhaarNo || '');
   };
 
+  const updateItemRow = (key: string, patch: Partial<GirviItemDraft>) => {
+    setItemRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  };
+
+  const addItemRow = () => {
+    setItemRows((prev) => [...prev, makeEmptyGirviRow()]);
+  };
+
+  const removeItemRow = (key: string) => {
+    setItemRows((prev) => (prev.length <= 1 ? prev : prev.filter((r) => r.key !== key)));
+  };
+
+  const handleReleaseDatePick = (nextMs: number) => {
+    setReleaseDateMs(nextMs);
+    if (principalVal > 0 && rateValue > 0) {
+      const calc = calculateGirviInterest(principalVal, rateValue, girviDateMs, nextMs);
+      setReleasePaidText(String(calc.totalPayable));
+    }
+  };
+
   const handleSave = async () => {
     if (!customerName.trim()) {
       showAlert('Zaroori', 'Grahak ka naam daalein.');
       return;
     }
-    if (!itemName.trim()) {
-      showAlert('Zaroori', 'Girvi saman ka naam daalein (e.g., Payal, Chain).');
-      return;
+    const cleanedItems: GirviLineItem[] = [];
+    for (let i = 0; i < itemRows.length; i += 1) {
+      const r = itemRows[i];
+      const title = r.name.trim();
+      if (!title) {
+        showAlert('Zaroori', `Saman #${i + 1} ka naam daalein.`);
+        return;
+      }
+      const wVal = r.weightText.trim() ? parsePositiveNumber(r.weightText) : null;
+      cleanedItems.push({
+        name: title,
+        metal: r.metal,
+        purity: r.purity.trim(),
+        weightGrams: wVal && wVal > 0 ? wVal : null,
+      });
     }
     if (principalVal <= 0) {
-      showAlert('Zaroori', 'Diya gaya paisa (Mool ₹) ₹0 se zyada daalein.');
+      showAlert('Zaroori', 'Total Mool (Principal ₹) ₹0 se zyada daalein.');
       return;
     }
     if (rateValue <= 0 || rateValue > 100) {
@@ -172,9 +256,21 @@ export default function AddOrEditGirviScreen() {
       return;
     }
 
-    const wVal = weightText.trim() ? parsePositiveNumber(weightText) : null;
+    const totalWeight = cleanedItems.reduce((sum, it) => sum + (it.weightGrams ?? 0), 0);
+    const derivedItemName = cleanedItems.map((it) => it.name).join(', ').slice(0, 200);
     const cleanedRelations = sanitizeRelations(relations);
     const primaryRel = cleanedRelations[0];
+    const isReleased = releaseDateMs !== null;
+    const computedInterestAtRelease = isReleased
+      ? calculateGirviInterest(principalVal, rateValue, girviDateMs, releaseDateMs).interestAmount
+      : null;
+    const customFinalPaid = parsePositiveNumber(releasePaidText);
+    const releaseTotalPaid = isReleased
+      ? customFinalPaid > 0
+        ? customFinalPaid
+        : Math.round(principalVal + (computedInterestAtRelease ?? 0))
+      : null;
+
     setSaving(true);
     try {
       const payload = {
@@ -189,17 +285,24 @@ export default function AddOrEditGirviScreen() {
         alternatePhones: sanitizeAlternatePhones(alternatePhones, phone),
         aadhaarNo: sanitizeAadhaar(aadhaarNo),
         packetNo: packetNo.trim(),
-        itemName: itemName.trim(),
-        metal,
-        purity: purity.trim(),
-        weightGrams: wVal && wVal > 0 ? wVal : null,
+        itemName: derivedItemName,
+        items: cleanedItems,
+        metal: cleanedItems[0]?.metal ?? 'Gold',
+        purity: cleanedItems[0]?.purity ?? '',
+        weightGrams: totalWeight > 0 ? roundMoney(totalWeight) : null,
         principalAmount: principalVal,
         interestRateMonthly: rateValue,
         girviDate: girviDateMs,
-        commitmentDate: commitmentDateMs,
-        commitmentNote: commitmentDateMs ? commitmentNote.trim() : '',
+        commitmentDate: isReleased ? null : commitmentDateMs,
+        commitmentNote: !isReleased && commitmentDateMs ? commitmentNote.trim() : '',
         notes: notes.trim(),
         hardCopyAdded,
+        status: isReleased ? ('RELEASED' as const) : ('ACTIVE' as const),
+        releaseDate: releaseDateMs,
+        releaseInterestAmount: computedInterestAtRelease,
+        releaseTotalPaid,
+        releaseMode: isReleased ? releaseMode : null,
+        releaseNotes: isReleased ? releaseNotes.trim() : '',
       };
       if (isEditing && editId) {
         await editGirvi(editId, payload);
@@ -338,9 +441,19 @@ export default function AddOrEditGirviScreen() {
           />
         </View>
 
-        {/* Pledged Item Section */}
+        {/* Multiple Pledged Items (Shared Single Principal) */}
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>2. Girvi Saman Vivaran</Text>
+          <View style={styles.rowBetween}>
+            <Text style={styles.sectionTitle}>2. Girvi Saman ({itemRows.length})</Text>
+            {totalWeightPreview > 0 && (
+              <Text style={styles.totalWeightBadge}>
+                Kul Vajan: {totalWeightPreview} g
+              </Text>
+            )}
+          </View>
+          <Text style={styles.helperSub}>
+            Multiple saman add karein — neeche sabhi saman ka ek hi Total Mool (Principal ₹) daalein.
+          </Text>
 
           <Text style={styles.label}>Packet / Potli No. (Optional)</Text>
           <TextInput
@@ -352,77 +465,98 @@ export default function AddOrEditGirviScreen() {
             style={styles.input}
           />
 
-          <Text style={styles.label}>Saman ka Naam *</Text>
-          <TextInput
-            value={itemName}
-            onChangeText={setItemName}
-            placeholder="e.g., Gold Chain, Silver Payal"
-            placeholderTextColor={Palette.textMuted}
-            style={styles.input}
-          />
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.chipsScroll}>
-            {JEWELLERY_ITEM_SUGGESTIONS.map((s) => (
-              <Pressable
-                key={s}
-                onPress={() => setItemName(s)}
-                style={[styles.chip, itemName === s && styles.chipActive]}>
-                <Text style={[styles.chipText, itemName === s && styles.chipTextActive]}>
-                  {s}
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
+          {itemRows.map((row, idx) => (
+            <View key={row.key} style={styles.itemRowCard}>
+              <View style={styles.rowBetween}>
+                <Text style={styles.itemRowNum}>Saman #{idx + 1}</Text>
+                {itemRows.length > 1 && (
+                  <Pressable onPress={() => removeItemRow(row.key)} hitSlop={8}>
+                    <Ionicons name="trash-outline" size={17} color={Palette.baakiRed} />
+                  </Pressable>
+                )}
+              </View>
 
-          <Text style={styles.label}>Metal</Text>
-          <View style={styles.chipRow}>
-            {GIRVI_METAL_OPTIONS.map((m) => {
-              const active = metal === m;
-              return (
-                <Pressable
-                  key={m}
-                  onPress={() => {
-                    setMetal(m);
-                    if (m === 'Silver' && (!purity || purity === '22K' || purity === '18K')) {
-                      setPurity('Silver');
-                    } else if (m === 'Gold' && (!purity || purity === 'Silver')) {
-                      setPurity('22K');
-                    }
-                  }}
-                  style={[styles.chip, active && styles.chipActive]}>
-                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                    {m}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+              <Text style={styles.label}>Saman ka Naam *</Text>
+              <TextInput
+                value={row.name}
+                onChangeText={(t) => updateItemRow(row.key, { name: t })}
+                placeholder="e.g., Gold Chain, Silver Payal"
+                placeholderTextColor={Palette.textMuted}
+                style={styles.itemInput}
+              />
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chipsScroll}>
+                {JEWELLERY_ITEM_SUGGESTIONS.map((s) => (
+                  <Pressable
+                    key={s}
+                    onPress={() => updateItemRow(row.key, { name: s })}
+                    style={[styles.chip, row.name === s && styles.chipActive]}>
+                    <Text style={[styles.chipText, row.name === s && styles.chipTextActive]}>
+                      {s}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
 
-          <View style={styles.gridRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Weight (gram)</Text>
-              <TextInput
-                value={weightText}
-                onChangeText={setWeightText}
-                keyboardType="decimal-pad"
-                placeholder="e.g., 12.5"
-                placeholderTextColor={Palette.textMuted}
-                style={styles.input}
-              />
+              <Text style={styles.label}>Metal</Text>
+              <View style={styles.chipRow}>
+                {GIRVI_METAL_OPTIONS.map((m) => {
+                  const active = row.metal === m;
+                  return (
+                    <Pressable
+                      key={m}
+                      onPress={() => {
+                        let nextPurity = row.purity;
+                        if (m === 'Silver' && (!nextPurity || nextPurity === '22K' || nextPurity === '18K')) {
+                          nextPurity = 'Silver';
+                        } else if (m === 'Gold' && (!nextPurity || nextPurity === 'Silver')) {
+                          nextPurity = '22K';
+                        }
+                        updateItemRow(row.key, { metal: m, purity: nextPurity });
+                      }}
+                      style={[styles.chip, active && styles.chipActive]}>
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                        {m}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View style={styles.gridRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.label}>Weight (gram)</Text>
+                  <TextInput
+                    value={row.weightText}
+                    onChangeText={(t) => updateItemRow(row.key, { weightText: t })}
+                    keyboardType="decimal-pad"
+                    placeholder="e.g., 12.5"
+                    placeholderTextColor={Palette.textMuted}
+                    style={styles.itemInput}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.label}>Purity (Optional)</Text>
+                  <TextInput
+                    value={row.purity}
+                    onChangeText={(t) => updateItemRow(row.key, { purity: t })}
+                    placeholder="e.g., 22K / 18K"
+                    placeholderTextColor={Palette.textMuted}
+                    style={styles.itemInput}
+                  />
+                </View>
+              </View>
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Purity (Optional)</Text>
-              <TextInput
-                value={purity}
-                onChangeText={setPurity}
-                placeholder="e.g., 22K / 18K"
-                placeholderTextColor={Palette.textMuted}
-                style={styles.input}
-              />
-            </View>
-          </View>
+          ))}
+
+          <Pressable
+            onPress={addItemRow}
+            style={({ pressed }) => [styles.addItemBtn, pressed && { opacity: 0.85 }]}>
+            <Ionicons name="add-circle-outline" size={18} color={Palette.maroon} />
+            <Text style={styles.addItemBtnText}>+ Aur Saman Jodein (Add Item)</Text>
+          </Pressable>
         </View>
 
         {/* Principal & Simple Interest Rate */}
@@ -430,12 +564,12 @@ export default function AddOrEditGirviScreen() {
           <Text style={styles.sectionTitle}>3. Paisa aur Byaj Dar (Simple Interest)</Text>
 
           <DateField
-            label="Girvi Date (Jis din paisa diya)"
+            label="Girvi Date (Kis din paisa diya)"
             valueMs={girviDateMs}
             onChangeMs={setGirviDateMs}
           />
 
-          <Text style={styles.label}>Diya Gaya Paisa — Mool (₹) *</Text>
+          <Text style={styles.label}>Total Diya Gaya Paisa — Mool (₹) *</Text>
           <TextInput
             value={principalText}
             onChangeText={setPrincipalText}
@@ -500,14 +634,94 @@ export default function AddOrEditGirviScreen() {
           )}
 
           <Text style={styles.infoNote}>
-            Note: Girvi ka paisa ek baar mein pura jama (Full Settlement) hoga.
+            Byaj Rule: 1 din bhi late hone par agle poore mahine ka byaj judega (e.g., 1 mahina 1 din = 2 mahine ka byaj). Ek baar mein pura jama hoga.
           </Text>
+        </View>
+
+        {/* Optional Release Date: Grahak Girvi Kab Chhodwaya */}
+        <View style={styles.card}>
+          <View style={styles.rowBetween}>
+            <Text style={styles.sectionTitle}>4. Grahak Girvi Kab Chhodwaya? (Optional)</Text>
+            {releaseDateMs !== null && (
+              <Pressable
+                onPress={() => {
+                  setReleaseDateMs(null);
+                  setReleasePaidText('');
+                  setReleaseNotes('');
+                }}
+                hitSlop={8}>
+                <Text style={styles.clearLink}>Active Rakhein (Clear)</Text>
+              </Pressable>
+            )}
+          </View>
+          <Text style={styles.helperSub}>
+            Agar grahak girvi chhuda chuka hai toh date chunein — warna khaali chhodein (Active rahega).
+          </Text>
+
+          <DateField
+            label={
+              releaseDateMs
+                ? `Chhudane ki Date: ${formatDateDDMMMYYYY(releaseDateMs)} (RELEASED)`
+                : 'Release Date Chunein (Optional)'
+            }
+            valueMs={releaseDateMs ?? defaultNowMs}
+            onChangeMs={handleReleaseDatePick}
+          />
+
+          {releaseDateMs !== null && (
+            <View style={styles.releaseBox}>
+              {releaseCalc && (
+                <Text style={styles.releaseHint}>
+                  Samay: {releaseCalc.durationLabel} ({releaseCalc.daysElapsed} din →{' '}
+                  <Text style={{ fontWeight: '800' }}>{releaseCalc.billingLabel}</Text>) • Byaj:{' '}
+                  {formatINR(releaseCalc.interestAmount)} • Auto Total:{' '}
+                  {formatINR(releaseCalc.totalPayable)}
+                </Text>
+              )}
+
+              <Text style={styles.label}>Final Jama Rashi (₹)</Text>
+              <TextInput
+                value={releasePaidText}
+                onChangeText={setReleasePaidText}
+                keyboardType="decimal-pad"
+                placeholder={releaseCalc ? String(releaseCalc.totalPayable) : '0'}
+                placeholderTextColor={Palette.textMuted}
+                style={styles.input}
+              />
+
+              <Text style={styles.label}>Payment Mode</Text>
+              <View style={styles.chipRow}>
+                {RELEASE_MODES.map((m) => {
+                  const active = releaseMode === m;
+                  return (
+                    <Pressable
+                      key={m}
+                      onPress={() => setReleaseMode(m)}
+                      style={[styles.chip, active && styles.releaseModeActive]}>
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                        {m}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <Text style={styles.label}>Release Note (Optional)</Text>
+              <TextInput
+                value={releaseNotes}
+                onChangeText={setReleaseNotes}
+                placeholder="e.g., Poora hisab dekar saman le gaye"
+                placeholderTextColor={Palette.textMuted}
+                style={styles.input}
+              />
+            </View>
+          )}
         </View>
 
         {/* Optional Vaada Date & Hard Copy Check */}
         <View style={styles.card}>
           <View style={styles.rowBetween}>
-            <Text style={styles.sectionTitle}>4. Vaada & Hard Copy</Text>
+            <Text style={styles.sectionTitle}>5. Vaada & Hard Copy</Text>
             {commitmentDateMs !== null && (
               <Pressable
                 onPress={() => {
@@ -519,52 +733,56 @@ export default function AddOrEditGirviScreen() {
             )}
           </View>
 
-          <View style={[styles.chipRow, { marginTop: Spacing.sm }]}>
-            {[
-              { label: '+1 Mahina', m: 1 },
-              { label: '+3 Mahina', m: 3 },
-              { label: '+6 Mahina', m: 6 },
-            ].map((p) => {
-              const targetMs = addMonthsMs(girviDateMs, p.m);
-              const active =
-                commitmentDateMs !== null &&
-                formatDateDDMMMYYYY(commitmentDateMs) === formatDateDDMMMYYYY(targetMs);
-              return (
-                <Pressable
-                  key={p.label}
-                  onPress={() => setCommitmentDateMs(targetMs)}
-                  style={[styles.chip, active && styles.chipActive]}>
-                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                    {p.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <View style={{ marginTop: Spacing.sm }}>
-            <DateField
-              label={
-                commitmentDateMs
-                  ? `Vaada Date: ${formatDateDDMMMYYYY(commitmentDateMs)}`
-                  : 'Custom Vaada Date (Optional)'
-              }
-              valueMs={commitmentDateMs ?? addMonthsMs(girviDateMs, 3)}
-              onChangeMs={setCommitmentDateMs}
-              maxDateYears={3}
-            />
-          </View>
-
-          {commitmentDateMs !== null && (
+          {releaseDateMs === null && (
             <>
-              <Text style={styles.label}>Vaada Note (Optional)</Text>
-              <TextInput
-                value={commitmentNote}
-                onChangeText={setCommitmentNote}
-                placeholder="e.g., Fasal ke baad chhudayenge"
-                placeholderTextColor={Palette.textMuted}
-                style={styles.input}
-              />
+              <View style={[styles.chipRow, { marginTop: Spacing.sm }]}>
+                {[
+                  { label: '+1 Mahina', m: 1 },
+                  { label: '+3 Mahina', m: 3 },
+                  { label: '+6 Mahina', m: 6 },
+                ].map((p) => {
+                  const targetMs = addMonthsMs(girviDateMs, p.m);
+                  const active =
+                    commitmentDateMs !== null &&
+                    formatDateDDMMMYYYY(commitmentDateMs) === formatDateDDMMMYYYY(targetMs);
+                  return (
+                    <Pressable
+                      key={p.label}
+                      onPress={() => setCommitmentDateMs(targetMs)}
+                      style={[styles.chip, active && styles.chipActive]}>
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                        {p.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View style={{ marginTop: Spacing.sm }}>
+                <DateField
+                  label={
+                    commitmentDateMs
+                      ? `Vaada Date: ${formatDateDDMMMYYYY(commitmentDateMs)}`
+                      : 'Custom Vaada Date (Optional)'
+                  }
+                  valueMs={commitmentDateMs ?? addMonthsMs(girviDateMs, 3)}
+                  onChangeMs={setCommitmentDateMs}
+                  maxDateYears={3}
+                />
+              </View>
+
+              {commitmentDateMs !== null && (
+                <>
+                  <Text style={styles.label}>Vaada Note (Optional)</Text>
+                  <TextInput
+                    value={commitmentNote}
+                    onChangeText={setCommitmentNote}
+                    placeholder="e.g., Fasal ke baad chhudayenge"
+                    placeholderTextColor={Palette.textMuted}
+                    style={styles.input}
+                  />
+                </>
+              )}
             </>
           )}
 
@@ -663,14 +881,74 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: Palette.maroon,
     marginBottom: 4,
+    flexShrink: 1,
+  },
+  helperSub: {
+    fontSize: 11.5,
+    color: Palette.textSecondary,
+    marginBottom: Spacing.xs,
+    lineHeight: 16,
+  },
+  totalWeightBadge: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: Palette.maroon,
+    backgroundColor: Palette.maroonTint,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  itemRowCard: {
+    backgroundColor: Palette.ivoryBg,
+    borderWidth: 1,
+    borderColor: Palette.ivoryBorder,
+    borderRadius: Radii.lg,
+    padding: Spacing.md,
+    marginTop: Spacing.sm,
+  },
+  itemRowNum: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: Palette.maroon,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  itemInput: {
+    backgroundColor: Palette.white,
+    borderWidth: 1,
+    borderColor: Palette.ivoryBorder,
+    borderRadius: Radii.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: Palette.textPrimary,
+  },
+  addItemBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: Palette.maroon,
+    backgroundColor: Palette.maroonTint,
+    borderRadius: Radii.md,
+    paddingVertical: 11,
+    marginTop: Spacing.sm,
+  },
+  addItemBtnText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: Palette.maroon,
   },
   rowBetween: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: Spacing.sm,
   },
   clearLink: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '700',
     color: Palette.baakiRed,
   },
@@ -761,6 +1039,10 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.maroon,
     borderColor: Palette.maroon,
   },
+  releaseModeActive: {
+    backgroundColor: Palette.jamaGreen,
+    borderColor: Palette.jamaGreen,
+  },
   chipText: {
     fontSize: 12,
     fontWeight: '700',
@@ -814,6 +1096,21 @@ const styles = StyleSheet.create({
     color: Palette.textSecondary,
     fontStyle: 'italic',
     marginTop: Spacing.sm,
+    lineHeight: 16,
+  },
+  releaseBox: {
+    backgroundColor: Palette.jamaGreenTint,
+    borderWidth: 1,
+    borderColor: '#B8E0C9',
+    borderRadius: Radii.md,
+    padding: Spacing.md,
+    marginTop: Spacing.xs,
+  },
+  releaseHint: {
+    fontSize: 12,
+    color: Palette.jamaGreen,
+    fontWeight: '600',
+    lineHeight: 17,
   },
   hardCopyRow: {
     flexDirection: 'row',

@@ -193,6 +193,13 @@ export type GirviMetal = 'Gold' | 'Silver' | 'Other';
 export const GIRVI_METAL_OPTIONS: GirviMetal[] = ['Gold', 'Silver', 'Other'];
 export const GIRVI_RATE_PRESETS = [2, 3] as const;
 
+export interface GirviLineItem {
+  name: string;
+  metal: GirviMetal;
+  purity?: string;
+  weightGrams?: number | null;
+}
+
 export interface GirviEntry {
   id: string;
   customerName: string;
@@ -206,10 +213,11 @@ export interface GirviEntry {
   alternatePhones?: string[];
   aadhaarNo?: string;
   packetNo?: string;
-  itemName: string;
-  metal: GirviMetal;
+  itemName: string; // Summary label (comma-separated item names for search & backward compatibility)
+  items?: GirviLineItem[]; // Multiple pledged items sharing one total principalAmount
+  metal: GirviMetal; // Primary metal (first item)
   purity?: string;
-  weightGrams: number | null;
+  weightGrams: number | null; // Total combined weight across items (g)
   principalAmount: number;
   interestRateMonthly: number; // % per month (simple interest)
   girviDate: number; // epoch ms

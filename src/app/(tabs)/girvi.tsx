@@ -23,7 +23,7 @@ import {
   getAllPhones,
   getCommitmentStatus,
 } from '@/utils/format';
-import { calculateGirviInterest } from '@/utils/girvi';
+import { calculateGirviInterest, getGirviLineItems } from '@/utils/girvi';
 
 type StatusTab = 'ACTIVE' | 'RELEASED' | 'ALL' | 'COPY_PENDING';
 
@@ -176,9 +176,14 @@ export default function GirviScreen() {
         <View style={styles.itemStrip}>
           <Ionicons name="sparkles-outline" size={14} color={Palette.maroon} />
           <Text style={styles.itemTitle} numberOfLines={1}>
-            {item.itemName}
+            {getGirviLineItems(item).length > 1
+              ? `${getGirviLineItems(item).length} Items: ${item.itemName}`
+              : item.itemName}
           </Text>
-          <Text style={styles.durationText}>{calc.durationLabel}</Text>
+          <Text style={styles.durationText}>
+            {calc.durationLabel}
+            {calc.chargedMonths > 0 ? ` (${calc.chargedMonths}m)` : ''}
+          </Text>
         </View>
 
         <View style={styles.moneyGrid}>

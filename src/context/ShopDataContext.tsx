@@ -1541,6 +1541,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
           input.relationType,
           input.fatherName
         );
+        const isReleased = input.status === 'RELEASED' && Boolean(input.releaseDate);
         const entry: GirviEntry = {
           id,
           customerName: input.customerName.trim(),
@@ -1560,6 +1561,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
           aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
           packetNo: (input.packetNo || '').trim(),
           itemName: input.itemName.trim(),
+          items: input.items,
           metal: input.metal,
           purity: (input.purity || '').trim(),
           weightGrams: input.weightGrams,
@@ -1570,12 +1572,12 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
           commitmentNote: input.commitmentDate ? (input.commitmentNote || '').trim() : '',
           notes: input.notes.trim(),
           hardCopyAdded: Boolean(input.hardCopyAdded ?? false),
-          status: 'ACTIVE',
-          releaseDate: null,
-          releaseInterestAmount: null,
-          releaseTotalPaid: null,
-          releaseMode: null,
-          releaseNotes: '',
+          status: isReleased ? 'RELEASED' : 'ACTIVE',
+          releaseDate: isReleased ? input.releaseDate ?? null : null,
+          releaseInterestAmount: isReleased ? input.releaseInterestAmount ?? null : null,
+          releaseTotalPaid: isReleased ? input.releaseTotalPaid ?? null : null,
+          releaseMode: isReleased ? input.releaseMode ?? 'Cash' : null,
+          releaseNotes: isReleased ? (input.releaseNotes || '').trim() : '',
           createdAt: now,
           updatedAt: now,
         };
@@ -1619,6 +1621,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
                     aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
                     packetNo: (input.packetNo || '').trim(),
                     itemName: input.itemName.trim(),
+                    items: input.items,
                     metal: input.metal,
                     purity: (input.purity || '').trim(),
                     weightGrams: input.weightGrams,
@@ -1629,6 +1632,25 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
                     commitmentNote: input.commitmentDate ? (input.commitmentNote || '').trim() : '',
                     notes: input.notes.trim(),
                     hardCopyAdded: Boolean(input.hardCopyAdded ?? false),
+                    ...(input.status === 'RELEASED' && input.releaseDate
+                      ? {
+                          status: 'RELEASED' as const,
+                          releaseDate: input.releaseDate,
+                          releaseInterestAmount: input.releaseInterestAmount ?? null,
+                          releaseTotalPaid: input.releaseTotalPaid ?? null,
+                          releaseMode: input.releaseMode ?? 'Cash',
+                          releaseNotes: (input.releaseNotes || '').trim(),
+                        }
+                      : input.status === 'ACTIVE'
+                      ? {
+                          status: 'ACTIVE' as const,
+                          releaseDate: null,
+                          releaseInterestAmount: null,
+                          releaseTotalPaid: null,
+                          releaseMode: null,
+                          releaseNotes: '',
+                        }
+                      : {}),
                     updatedAt: Date.now(),
                   };
                 })()

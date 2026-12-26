@@ -102,6 +102,7 @@ service cloud.firestore {
           && (!('packetNo' in request.resource.data) || isBoundedString(request.resource.data.packetNo, 60))
           && isBoundedString(request.resource.data.itemName, 200)
           && request.resource.data.itemName.size() > 0
+          && (!('items' in request.resource.data) || (request.resource.data.items is list && request.resource.data.items.size() <= 50))
           && (!('metal' in request.resource.data) || request.resource.data.metal in ['Gold', 'Silver', 'Other'])
           && (!('purity' in request.resource.data) || isBoundedString(request.resource.data.purity, 40))
           && isNonNegNumber(request.resource.data.principalAmount)
