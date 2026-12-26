@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { Linking } from 'react-native';
@@ -1108,12 +1109,18 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
   );
 
   // Permanently persist sticky hasEverDefaulted=true as soon as any customer hits D
+  // Guarded with useRef so each customer is checked at most once per session (zero retry flood).
+  const attemptedDefaultedIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    attemptedDefaultedIdsRef.current.clear();
+  }, [uid]);
   useEffect(() => {
     if (!uid || isDemoMode || customers.length === 0) return;
     for (const c of customers) {
-      if (c.hasEverDefaulted) continue;
+      if (c.hasEverDefaulted || attemptedDefaultedIdsRef.current.has(c.id)) continue;
       const resolved = resolveCustomerCategory(c, anchorNowMs);
       if (resolved.isStickyDefaulted) {
+        attemptedDefaultedIdsRef.current.add(c.id);
         void markCustomerDefaulted(uid, c.id).catch(() => {});
       }
     }
@@ -1164,9 +1171,10 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         });
         return txId;
       }
-      return addSaleTransaction(uid, customerId, input);
+      const hint = customers.find((c) => c.id === customerId);
+      return addSaleTransaction(uid, customerId, input, hint);
     },
-    [uid, isDemoMode, recomputeDemoCustomer]
+    [uid, isDemoMode, customers, recomputeDemoCustomer]
   );
 
   const editSale = useCallback(
@@ -1270,9 +1278,10 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         });
         return payId;
       }
-      return addJamaPayment(uid, customerId, input);
+      const hint = customers.find((c) => c.id === customerId);
+      return addJamaPayment(uid, customerId, input, hint);
     },
-    [uid, isDemoMode, recomputeDemoCustomer]
+    [uid, isDemoMode, customers, recomputeDemoCustomer]
   );
 
   const editPayment = useCallback(

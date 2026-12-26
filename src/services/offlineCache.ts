@@ -16,6 +16,20 @@ const keys = {
   ledger: (uid: string, customerId: string) => `khata_bahi:ledger:${uid}:${customerId}`,
 };
 
+const writeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function scheduleCacheWrite(cacheKey: string, value: unknown, delayMs = 800): void {
+  const prev = writeTimers.get(cacheKey);
+  if (prev) clearTimeout(prev);
+  const timer = setTimeout(() => {
+    writeTimers.delete(cacheKey);
+    void AsyncStorage.setItem(cacheKey, JSON.stringify(value)).catch(() => {
+      // Ignore storage quota errors silently
+    });
+  }, delayMs);
+  writeTimers.set(cacheKey, timer);
+}
+
 export async function readCachedCustomers(uid: string): Promise<Customer[] | null> {
   try {
     const raw = await AsyncStorage.getItem(keys.customers(uid));
@@ -28,11 +42,7 @@ export async function readCachedCustomers(uid: string): Promise<Customer[] | nul
 }
 
 export async function writeCachedCustomers(uid: string, customers: Customer[]): Promise<void> {
-  try {
-    await AsyncStorage.setItem(keys.customers(uid), JSON.stringify(customers));
-  } catch {
-    // Ignore storage quota errors silently
-  }
+  scheduleCacheWrite(keys.customers(uid), customers);
 }
 
 export async function readCachedGirvi(uid: string): Promise<GirviEntry[] | null> {
@@ -47,11 +57,7 @@ export async function readCachedGirvi(uid: string): Promise<GirviEntry[] | null>
 }
 
 export async function writeCachedGirvi(uid: string, entries: GirviEntry[]): Promise<void> {
-  try {
-    await AsyncStorage.setItem(keys.girvi(uid), JSON.stringify(entries));
-  } catch {
-    // Ignore storage quota errors silently
-  }
+  scheduleCacheWrite(keys.girvi(uid), entries);
 }
 
 export async function readCachedShopProfile(uid: string): Promise<ShopProfile> {

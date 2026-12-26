@@ -19,7 +19,11 @@ interface CustomerCardProps {
   onWhatsAppPress: () => void;
 }
 
-export function CustomerCard({ customer, onPress, onWhatsAppPress }: CustomerCardProps) {
+export const CustomerCard = React.memo(function CustomerCard({
+  customer,
+  onPress,
+  onWhatsAppPress,
+}: CustomerCardProps) {
   const [anchorNowMs] = useState(() => Date.now());
   const isBaaki = customer.balanceDue > 0;
   const allPhones = getAllPhones(customer);
@@ -166,7 +170,7 @@ export function CustomerCard({ customer, onPress, onWhatsAppPress }: CustomerCar
       </View>
     </Pressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {

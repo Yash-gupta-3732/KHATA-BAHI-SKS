@@ -10,6 +10,7 @@ import {
 } from 'firebase/firestore';
 
 import { getFirebaseDb } from '@/config/firebase';
+import { commitFast } from '@/services/khataService';
 import { writeCachedGirvi } from '@/services/offlineCache';
 import {
   CustomerRelation,
@@ -203,39 +204,42 @@ export async function createGirviEntry(uid: string, input: GirviInput): Promise<
       ? input.commitmentDate
       : null;
 
-  await setDoc(newRef, {
-    customerName: input.customerName.trim(),
-    relationType,
-    fatherName,
-    relations,
-    village: normalizeVillage(input.village),
-    paraMohalla: (input.paraMohalla || '').trim(),
-    landmark: (input.landmark || '').trim(),
-    phone: sanitizeIndianPhone(input.phone),
-    alternatePhones: sanitizeAlternatePhones(input.alternatePhones, input.phone),
-    aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
-    packetNo: (input.packetNo || '').trim(),
-    itemName: input.itemName.trim(),
-    metal: input.metal,
-    purity: (input.purity || '').trim(),
-    weightGrams:
-      input.weightGrams !== null && input.weightGrams > 0 ? input.weightGrams : null,
-    principalAmount: roundMoney(input.principalAmount),
-    interestRateMonthly: Number(input.interestRateMonthly),
-    girviDate: Timestamp.fromMillis(input.girviDate),
-    commitmentDate: commitmentDateMs ? Timestamp.fromMillis(commitmentDateMs) : null,
-    commitmentNote: commitmentDateMs ? (input.commitmentNote || '').trim().slice(0, 300) : '',
-    notes: input.notes.trim(),
-    hardCopyAdded: Boolean(input.hardCopyAdded ?? false),
-    status: 'ACTIVE' as const,
-    releaseDate: null,
-    releaseInterestAmount: null,
-    releaseTotalPaid: null,
-    releaseMode: null,
-    releaseNotes: '',
-    createdAt: now,
-    updatedAt: now,
-  });
+  await commitFast(
+    setDoc(newRef, {
+      customerName: input.customerName.trim(),
+      relationType,
+      fatherName,
+      relations,
+      village: normalizeVillage(input.village),
+      paraMohalla: (input.paraMohalla || '').trim(),
+      landmark: (input.landmark || '').trim(),
+      phone: sanitizeIndianPhone(input.phone),
+      alternatePhones: sanitizeAlternatePhones(input.alternatePhones, input.phone),
+      aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
+      packetNo: (input.packetNo || '').trim(),
+      itemName: input.itemName.trim(),
+      metal: input.metal,
+      purity: (input.purity || '').trim(),
+      weightGrams:
+        input.weightGrams !== null && input.weightGrams > 0 ? input.weightGrams : null,
+      principalAmount: roundMoney(input.principalAmount),
+      interestRateMonthly: Number(input.interestRateMonthly),
+      girviDate: Timestamp.fromMillis(input.girviDate),
+      commitmentDate: commitmentDateMs ? Timestamp.fromMillis(commitmentDateMs) : null,
+      commitmentNote: commitmentDateMs ? (input.commitmentNote || '').trim().slice(0, 300) : '',
+      notes: input.notes.trim(),
+      hardCopyAdded: Boolean(input.hardCopyAdded ?? false),
+      status: 'ACTIVE' as const,
+      releaseDate: null,
+      releaseInterestAmount: null,
+      releaseTotalPaid: null,
+      releaseMode: null,
+      releaseNotes: '',
+      createdAt: now,
+      updatedAt: now,
+    }),
+    'Girvi Sync Error'
+  );
   return newRef.id;
 }
 

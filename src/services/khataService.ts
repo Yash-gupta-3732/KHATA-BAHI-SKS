@@ -19,6 +19,7 @@ import {
   writeCachedLedger,
   writeCachedShopProfile,
 } from '@/services/offlineCache';
+import { showAlert } from '@/utils/dialogs';
 import {
   Customer,
   CustomerCategory,
@@ -111,6 +112,48 @@ function isOfflineTransactionError(error: unknown): boolean {
     message.includes('network') ||
     message.includes('failed to get document because the client is offline')
   );
+}
+
+/**
+ * Awaits a Firestore write up to `timeoutMs` so fast connections report errors
+ * inline immediately, while slow rural mobile connections navigate right away
+ * and finish syncing in the background (surfacing any late failure cleanly).
+ */
+export async function commitFast(
+  writePromise: Promise<unknown>,
+  errorTitle: string,
+  timeoutMs = 1200
+): Promise<void> {
+  let settled = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const raceResult = await Promise.race([
+    writePromise.then(
+      () => {
+        settled = true;
+        return 'ok' as const;
+      },
+      (err: unknown) => {
+        settled = true;
+        throw err;
+      }
+    ),
+    new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), timeoutMs);
+    }),
+  ]);
+
+  if (timer) clearTimeout(timer);
+
+  if (raceResult === 'timeout' && !settled) {
+    void writePromise.catch((err) => {
+      if (isOfflineTransactionError(err)) return;
+      showAlert(
+        errorTitle,
+        err instanceof Error ? err.message : 'Background sync failed. Kripya internet check karein.'
+      );
+    });
+  }
 }
 
 function assertSafeSegment(segment: string, label: string): string {
@@ -472,32 +515,35 @@ export async function createCustomer(uid: string, input: CustomerInput): Promise
         relationType: input.relationType,
         fatherName: input.fatherName,
       });
-  await setDoc(newRef, {
-    name: input.name.trim(),
-    relationType,
-    fatherName: cleanFather,
-    relations,
-    village: normalizeVillage(input.village),
-    paraMohalla: (input.paraMohalla || '').trim(),
-    landmark: (input.landmark || '').trim(),
-    phone: sanitizeIndianPhone(input.phone),
-    alternatePhones: sanitizeAlternatePhones(input.alternatePhones, input.phone),
-    aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
-    totalBilled: 0,
-    totalPaid: 0,
-    balanceDue: 0,
-    metalsPurchased: [],
-    hasOldExchange: false,
-    billRefs: [],
-    nextCommitmentDate: null,
-    commitmentNote: '',
-    pendingHardCopyCount: 0,
-    oldestUnpaidBillDate: null,
-    hasEverDefaulted: false,
-    manualCategory: isValidManualCategory(input.manualCategory) ? input.manualCategory : null,
-    lastTransactionDate: now,
-    createdAt: now,
-  });
+  await commitFast(
+    setDoc(newRef, {
+      name: input.name.trim(),
+      relationType,
+      fatherName: cleanFather,
+      relations,
+      village: normalizeVillage(input.village),
+      paraMohalla: (input.paraMohalla || '').trim(),
+      landmark: (input.landmark || '').trim(),
+      phone: sanitizeIndianPhone(input.phone),
+      alternatePhones: sanitizeAlternatePhones(input.alternatePhones, input.phone),
+      aadhaarNo: sanitizeAadhaar(input.aadhaarNo || ''),
+      totalBilled: 0,
+      totalPaid: 0,
+      balanceDue: 0,
+      metalsPurchased: [],
+      hasOldExchange: false,
+      billRefs: [],
+      nextCommitmentDate: null,
+      commitmentNote: '',
+      pendingHardCopyCount: 0,
+      oldestUnpaidBillDate: null,
+      hasEverDefaulted: false,
+      manualCategory: isValidManualCategory(input.manualCategory) ? input.manualCategory : null,
+      lastTransactionDate: now,
+      createdAt: now,
+    }),
+    'Customer Sync Error'
+  );
   return newRef.id;
 }
 
@@ -694,7 +740,17 @@ export async function syncCustomerDerivedMetadata(uid: string, customerId: strin
 export async function addSaleTransaction(
   uid: string,
   customerId: string,
-  input: SaleInput
+  input: SaleInput,
+  customerHint?: Pick<
+    Customer,
+    | 'balanceDue'
+    | 'lastTransactionDate'
+    | 'oldestUnpaidBillDate'
+    | 'nextCommitmentDate'
+    | 'hasEverDefaulted'
+    | 'latestItemSummary'
+    | 'pendingHardCopyCount'
+  >
 ): Promise<string> {
   const db = getFirebaseDb();
   const txRef = doc(transactionsCollectionRef(uid, customerId));
@@ -774,123 +830,73 @@ export async function addSaleTransaction(
     createdAt: Timestamp.fromMillis(nowMs),
   };
 
-  try {
-    await runTransaction(db, async (tx) => {
-      const cSnap = await tx.get(cRef);
-      if (!cSnap.exists()) {
-        throw new Error('Customer record not found.');
-      }
-      const cData = cSnap.data();
-      const prevBilled = roundMoney(Number(cData.totalBilled ?? 0));
-      const prevPaid = roundMoney(Number(cData.totalPaid ?? 0));
-      const prevMetals: string[] = Array.isArray(cData.metalsPurchased)
-        ? cData.metalsPurchased.map(String)
-        : [];
-      const prevBillRefs: string[] = Array.isArray(cData.billRefs)
-        ? cData.billRefs.map(String)
-        : [];
-      const prevLastDate = toEpochMs(cData.lastTransactionDate, 0);
-      const prevNextCommit =
-        cData.nextCommitmentDate !== null && cData.nextCommitmentDate !== undefined
-          ? toEpochMs(cData.nextCommitmentDate, 0)
-          : 0;
-      const prevPendingHardCopy = Number.isFinite(Number(cData.pendingHardCopyCount))
-        ? Math.max(0, Math.round(Number(cData.pendingHardCopyCount)))
-        : null;
-      const prevOldestUnpaid =
-        cData.oldestUnpaidBillDate !== null && cData.oldestUnpaidBillDate !== undefined
-          ? toEpochMs(cData.oldestUnpaidBillDate, 0)
-          : 0;
-      const prevEverDefaulted = Boolean(cData.hasEverDefaulted ?? false);
+  // Single atomic writeBatch with increment() avoids multi-round-trip runTransaction lag
+  const batch = writeBatch(db);
+  batch.set(txRef, txPayload);
 
-      const nextBilled = roundMoney(prevBilled + totalAmount);
-      const nextPaid = roundMoney(prevPaid + initialPaid + oldExchangeAmount);
-      const nextBalance = roundMoney(nextBilled - nextPaid);
+  const deltaBalance = roundMoney(totalAmount - (initialPaid + oldExchangeAmount));
+  const updatePayload: Record<string, unknown> = {
+    totalBilled: increment(totalAmount),
+    totalPaid: increment(initialPaid + oldExchangeAmount),
+    balanceDue: increment(deltaBalance),
+  };
 
-      const nextMetals = Array.from(new Set([...prevMetals, ...saleMetals]));
-      const nextBillRefs = billRefLabel && !prevBillRefs.includes(billRefLabel)
-        ? [...prevBillRefs, billRefLabel]
-        : prevBillRefs;
+  if (saleMetals.length > 0) {
+    updatePayload.metalsPurchased = arrayUnion(...saleMetals);
+  }
+  if (billRefLabel) {
+    updatePayload.billRefs = arrayUnion(billRefLabel);
+  }
+  if (oldExchangeAmount > 0) {
+    updatePayload.hasOldExchange = true;
+  }
+  if (!hardCopyAdded) {
+    updatePayload.pendingHardCopyCount = increment(1);
+  }
 
-      const updateData: Record<string, unknown> = {
-        totalBilled: nextBilled,
-        totalPaid: nextPaid,
-        balanceDue: nextBalance,
-        metalsPurchased: nextMetals,
-        billRefs: nextBillRefs,
-        hasOldExchange: Boolean(cData.hasOldExchange) || oldExchangeAmount > 0,
-        lastTransactionDate: Timestamp.fromMillis(Math.max(prevLastDate, input.date)),
-      };
+  if (customerHint) {
+    const prevLastDate = customerHint.lastTransactionDate || 0;
+    const prevNextCommit = customerHint.nextCommitmentDate || 0;
+    const prevOldestUnpaid = customerHint.oldestUnpaidBillDate || 0;
+    const projectedBalance = roundMoney(customerHint.balanceDue + deltaBalance);
 
-      if (prevPendingHardCopy !== null) {
-        updateData.pendingHardCopyCount = prevPendingHardCopy + (hardCopyAdded ? 0 : 1);
-      }
+    updatePayload.lastTransactionDate = Timestamp.fromMillis(Math.max(prevLastDate, input.date));
+    if (input.date >= prevLastDate || !customerHint.latestItemSummary) {
+      updatePayload.latestItemSummary = itemSummary;
+    }
 
-      if (nextBalance <= 0) {
-        updateData.oldestUnpaidBillDate = null;
-      } else if (balanceAtPurchase > 0) {
+    if (projectedBalance <= 0) {
+      updatePayload.nextCommitmentDate = null;
+      updatePayload.commitmentNote = '';
+      updatePayload.oldestUnpaidBillDate = null;
+    } else {
+      if (balanceAtPurchase > 0) {
         const candidateOldest =
           prevOldestUnpaid > 0 ? Math.min(prevOldestUnpaid, input.date) : input.date;
-        updateData.oldestUnpaidBillDate = Timestamp.fromMillis(candidateOldest);
+        updatePayload.oldestUnpaidBillDate = Timestamp.fromMillis(candidateOldest);
         const daysOld = Math.floor(
           (startOfDayMs(Date.now()) - startOfDayMs(candidateOldest)) / 86_400_000
         );
-        if (prevEverDefaulted || daysOld > 365) {
-          updateData.hasEverDefaulted = true;
+        if (customerHint.hasEverDefaulted || daysOld > 365) {
+          updatePayload.hasEverDefaulted = true;
         }
       }
-
-      if (nextBalance <= 0) {
-        updateData.nextCommitmentDate = null;
-        updateData.commitmentNote = '';
-        updateData.oldestUnpaidBillDate = null;
-        // Note: NEVER clear hasEverDefaulted when settling! Sticky D must remain.
-      } else if (
-        commitmentDateMs &&
-        (!prevNextCommit || commitmentDateMs < prevNextCommit)
-      ) {
-        updateData.nextCommitmentDate = Timestamp.fromMillis(commitmentDateMs);
-        updateData.commitmentNote = commitmentNote;
+      if (commitmentDateMs && (!prevNextCommit || commitmentDateMs < prevNextCommit)) {
+        updatePayload.nextCommitmentDate = Timestamp.fromMillis(commitmentDateMs);
+        updatePayload.commitmentNote = commitmentNote;
       }
-
-      if (input.date >= prevLastDate || !cData.latestItemSummary) {
-        updateData.latestItemSummary = itemSummary;
-      }
-
-      tx.set(txRef, txPayload);
-      tx.update(cRef, updateData);
-    });
-  } catch (err) {
-    if (!isOfflineTransactionError(err)) throw err;
-    // Offline-safe queued batch fallback so shop entry works without network and syncs later
-    const batch = writeBatch(db);
-    batch.set(txRef, txPayload);
-    const updatePayload: Record<string, unknown> = {
-      totalBilled: increment(totalAmount),
-      totalPaid: increment(initialPaid + oldExchangeAmount),
-      balanceDue: increment(totalAmount - initialPaid - oldExchangeAmount),
-      lastTransactionDate: Timestamp.fromMillis(input.date),
-      latestItemSummary: itemSummary,
-    };
-    if (!hardCopyAdded) {
-      updatePayload.pendingHardCopyCount = increment(1);
     }
+  } else {
+    updatePayload.lastTransactionDate = Timestamp.fromMillis(input.date);
+    updatePayload.latestItemSummary = itemSummary;
     if (commitmentDateMs && balanceAtPurchase > 0) {
       updatePayload.nextCommitmentDate = Timestamp.fromMillis(commitmentDateMs);
       updatePayload.commitmentNote = commitmentNote;
     }
-    if (saleMetals.length > 0) {
-      updatePayload.metalsPurchased = arrayUnion(...saleMetals);
-    }
-    if (billRefLabel) {
-      updatePayload.billRefs = arrayUnion(billRefLabel);
-    }
-    if (oldExchangeAmount > 0) {
-      updatePayload.hasOldExchange = true;
-    }
-    batch.update(cRef, updatePayload);
-    await batch.commit();
   }
+
+  batch.update(cRef, updatePayload);
+  await commitFast(batch.commit(), 'Bill Sync Error');
 
   return txRef.id;
 }
@@ -1044,7 +1050,8 @@ export async function deleteSaleTransaction(
 export async function addJamaPayment(
   uid: string,
   customerId: string,
-  input: PaymentInput
+  input: PaymentInput,
+  customerHint?: Pick<Customer, 'balanceDue' | 'lastTransactionDate'>
 ): Promise<string> {
   const db = getFirebaseDb();
   const payRef = doc(paymentsCollectionRef(uid, customerId));
@@ -1064,56 +1071,31 @@ export async function addJamaPayment(
     createdAt: Timestamp.fromMillis(nowMs),
   };
 
-  try {
-    await runTransaction(db, async (tx) => {
-      const cSnap = await tx.get(cRef);
-      if (!cSnap.exists()) {
-        throw new Error('Customer record not found.');
-      }
-      const cData = cSnap.data();
-      const prevBilled = roundMoney(Number(cData.totalBilled ?? 0));
-      const prevPaid = roundMoney(Number(cData.totalPaid ?? 0));
-      const prevLastDate = toEpochMs(cData.lastTransactionDate, 0);
-      const prevPendingHardCopy = Number.isFinite(Number(cData.pendingHardCopyCount))
-        ? Math.max(0, Math.round(Number(cData.pendingHardCopyCount)))
-        : null;
+  // Single atomic writeBatch with increment() avoids multi-round-trip runTransaction lag
+  const batch = writeBatch(db);
+  batch.set(payRef, payPayload);
 
-      const nextPaid = roundMoney(prevPaid + amount);
-      const nextBalance = roundMoney(prevBilled - nextPaid);
-
-      const updateData: Record<string, unknown> = {
-        totalPaid: nextPaid,
-        balanceDue: nextBalance,
-        lastTransactionDate: Timestamp.fromMillis(Math.max(prevLastDate, input.date)),
-      };
-      if (prevPendingHardCopy !== null) {
-        updateData.pendingHardCopyCount = prevPendingHardCopy + (hardCopyAdded ? 0 : 1);
-      }
-      if (nextBalance <= 0) {
-        updateData.nextCommitmentDate = null;
-        updateData.commitmentNote = '';
-        updateData.oldestUnpaidBillDate = null;
-        // Note: NEVER clear hasEverDefaulted when settling! Sticky D must remain.
-      }
-
-      tx.set(payRef, payPayload);
-      tx.update(cRef, updateData);
-    });
-  } catch (err) {
-    if (!isOfflineTransactionError(err)) throw err;
-    const batch = writeBatch(db);
-    batch.set(payRef, payPayload);
-    const updatePayload: Record<string, unknown> = {
-      totalPaid: increment(amount),
-      balanceDue: increment(-amount),
-      lastTransactionDate: Timestamp.fromMillis(input.date),
-    };
-    if (!hardCopyAdded) {
-      updatePayload.pendingHardCopyCount = increment(1);
-    }
-    batch.update(cRef, updatePayload);
-    await batch.commit();
+  const updatePayload: Record<string, unknown> = {
+    totalPaid: increment(amount),
+    balanceDue: increment(-amount),
+    lastTransactionDate: Timestamp.fromMillis(
+      customerHint
+        ? Math.max(customerHint.lastTransactionDate || 0, input.date)
+        : input.date
+    ),
+  };
+  if (!hardCopyAdded) {
+    updatePayload.pendingHardCopyCount = increment(1);
   }
+  if (customerHint && roundMoney(customerHint.balanceDue - amount) <= 0) {
+    updatePayload.nextCommitmentDate = null;
+    updatePayload.commitmentNote = '';
+    updatePayload.oldestUnpaidBillDate = null;
+    // Note: NEVER clear hasEverDefaulted when settling! Sticky D must remain.
+  }
+
+  batch.update(cRef, updatePayload);
+  await commitFast(batch.commit(), 'Jama Sync Error');
 
   return payRef.id;
 }
