@@ -133,7 +133,7 @@ function buildGirviTemplateReplacements(
     '{relation}': formatCustomerRelation(entry),
     '{village}': entry.village || '-',
     '{shopName}': shopProfile.shopName || 'Jewellers Surya Kumar and Sons',
-    '{packetNo}': entry.packetNo || '-',
+    '{packetNo}': '',
     '{items}': itemsSummary,
     '{girviDate}': formatDateDDMMMYYYY(entry.girviDate),
     '{duration}': calc.durationLabel,
@@ -147,7 +147,10 @@ function buildGirviTemplateReplacements(
 }
 
 function applyTemplateTokens(template: string, replacements: Record<string, string>): string {
-  let msg = template;
+  // Always strip any Packet / Potli No. lines from outgoing WhatsApp/SMS messages
+  let msg = template
+    .replace(/^.*(?:packet|potli)\s*no\.?\s*[:\-]?\s*\{packetNo\}.*\r?\n?/gim, '')
+    .replace(/\b(?:packet|potli)\s*no\.?\s*[:\-]?\s*\{packetNo\}[,•|\s]*/gi, '');
   for (const [token, value] of Object.entries(replacements)) {
     msg = msg.split(token).join(value);
   }

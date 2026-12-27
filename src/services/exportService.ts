@@ -899,7 +899,7 @@ export async function generateAndShareGirviPdf(
         <div class="header">
           <div>
             <h1 class="brand">${escapeHtml(shopProfile.shopName)}</h1>
-            <div class="tagline">Girvi Khata Receipt • ${entry.packetNo ? `Packet: ${escapeHtml(entry.packetNo)}` : 'Pledge Statement'}</div>
+            <div class="tagline">Girvi Khata Receipt • Pledge Statement</div>
           </div>
           <div class="shop-meta">
             <div>Date: ${escapeHtml(formatDateDDMMMYYYY(Date.now()))}</div>
@@ -926,7 +926,6 @@ export async function generateAndShareGirviPdf(
         <table>
           ${girviItemsHtml}
           <tr><td class="label">Kul Weight (Total Vajan)</td><td class="val">${entry.weightGrams ? `${entry.weightGrams} gram` : '-'}</td></tr>
-          ${entry.packetNo ? `<tr><td class="label">Packet / Potli No.</td><td class="val">${escapeHtml(entry.packetNo)}</td></tr>` : ''}
           <tr><td class="label">Girvi Date (Kis din paisa diya)</td><td class="val">${escapeHtml(formatDateDDMMMYYYY(entry.girviDate))}</td></tr>
           ${isReleased && entry.releaseDate ? `<tr><td class="label">Release Date (Kab chhudaya)</td><td class="val">${escapeHtml(formatDateDDMMMYYYY(entry.releaseDate))}</td></tr>` : ''}
           <tr><td class="label">Samay (Duration)</td><td class="val">${escapeHtml(calc.durationLabel)} (${calc.daysElapsed} din → ${escapeHtml(calc.billingLabel)})</td></tr>

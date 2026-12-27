@@ -46,7 +46,6 @@ const GIRVI_TEMPLATE_TOKENS = [
   '{customerName}',
   '{relation}',
   '{village}',
-  '{packetNo}',
   '{items}',
   '{girviDate}',
   '{duration}',

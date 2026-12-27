@@ -61,7 +61,6 @@ export const DEFAULT_GIRVI_WHATSAPP_TEMPLATE = `Namaste {customerName} ji ({rela
 
 *{shopName}*
 Aapka *Girvi Khata Vivaran*:
-• Packet No: {packetNo}
 • Saman: {items}
 • Girvi Date: {girviDate} ({duration} → {billingMonths})
 • Mool (Principal): {principal}
