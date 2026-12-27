@@ -261,7 +261,7 @@ export default function GirviScreen() {
             )}
           </View>
 
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <View style={styles.footerActions}>
             <Pressable
               onPress={(e) => {
                 e.stopPropagation();
@@ -270,15 +270,14 @@ export default function GirviScreen() {
                     router.push({ pathname: '/girvi/new', params: { editId: item.id } }),
                 });
               }}
-              style={[styles.smsBtn, !hasPhone && styles.waBtnMuted]}>
+              hitSlop={6}
+              accessibilityLabel="Send SMS"
+              style={[styles.iconActionBtn, styles.smsIconBtn, !hasPhone && styles.waBtnMuted]}>
               <Ionicons
                 name="chatbubble-ellipses-outline"
-                size={13}
+                size={16}
                 color={hasPhone ? Palette.maroon : Palette.textMuted}
               />
-              <Text style={[styles.smsText, !hasPhone && { color: Palette.textSecondary }]}>
-                SMS
-              </Text>
             </Pressable>
             <Pressable
               onPress={(e) => {
@@ -288,15 +287,14 @@ export default function GirviScreen() {
                     router.push({ pathname: '/girvi/new', params: { editId: item.id } }),
                 });
               }}
-              style={[styles.waBtn, !hasPhone && styles.waBtnMuted]}>
+              hitSlop={6}
+              accessibilityLabel="Send WhatsApp"
+              style={[styles.iconActionBtn, styles.waIconBtn, !hasPhone && styles.waBtnMuted]}>
               <Ionicons
                 name="logo-whatsapp"
-                size={14}
+                size={17}
                 color={hasPhone ? '#128C7E' : Palette.textMuted}
               />
-              <Text style={[styles.waText, !hasPhone && { color: Palette.textSecondary }]}>
-                {hasPhone ? 'Slip' : 'Add Ph'}
-              </Text>
             </Pressable>
           </View>
         </View>
@@ -762,41 +760,30 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: '800',
   },
-  waBtn: {
+  footerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#E8F7F0',
+    gap: 8,
+  },
+  iconActionBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
+  },
+  waIconBtn: {
+    backgroundColor: '#E8F7F0',
     borderColor: '#BDE5CE',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radii.pill,
+  },
+  smsIconBtn: {
+    backgroundColor: Palette.maroonTint,
+    borderColor: Palette.ivoryBorder,
   },
   waBtnMuted: {
     backgroundColor: Palette.ivorySurface,
     borderColor: Palette.ivoryBorder,
-  },
-  waText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: '#128C7E',
-  },
-  smsBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Palette.maroonTint,
-    borderWidth: 1,
-    borderColor: Palette.ivoryBorder,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: Radii.pill,
-  },
-  smsText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: Palette.maroon,
   },
   redText: {
     color: Palette.baakiRed,

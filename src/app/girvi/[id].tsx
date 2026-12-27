@@ -433,9 +433,9 @@ export default function GirviDetailScreen() {
                   router.push({ pathname: '/girvi/new', params: { editId: entry.id } }),
               })
             }
-            style={[styles.actionBtn, styles.waBtn]}>
-            <Ionicons name="logo-whatsapp" size={17} color={Palette.white} />
-            <Text style={styles.actionBtnText}>WA</Text>
+            accessibilityLabel="Send WhatsApp"
+            style={[styles.iconActionBtn, styles.waBtn]}>
+            <Ionicons name="logo-whatsapp" size={20} color={Palette.white} />
           </Pressable>
 
           <Pressable
@@ -445,9 +445,9 @@ export default function GirviDetailScreen() {
                   router.push({ pathname: '/girvi/new', params: { editId: entry.id } }),
               })
             }
-            style={[styles.actionBtn, styles.smsActionBtn]}>
-            <Ionicons name="chatbubble-ellipses-outline" size={16} color={Palette.white} />
-            <Text style={styles.actionBtnText}>SMS</Text>
+            accessibilityLabel="Send SMS"
+            style={[styles.iconActionBtn, styles.smsActionBtn]}>
+            <Ionicons name="chatbubble-ellipses-outline" size={19} color={Palette.white} />
           </Pressable>
 
           <Pressable
@@ -855,12 +855,18 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Palette.maroon,
   },
+  iconActionBtn: {
+    width: 46,
+    height: 46,
+    borderRadius: Radii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Shadows.card,
+  },
   waBtn: {
-    flex: 0.72,
     backgroundColor: '#128C7E',
   },
   smsActionBtn: {
-    flex: 0.72,
     backgroundColor: Palette.maroon,
   },
   pdfBtn: {
