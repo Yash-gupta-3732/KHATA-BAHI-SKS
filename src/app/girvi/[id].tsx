@@ -458,8 +458,8 @@ export default function GirviDetailScreen() {
               <ActivityIndicator size="small" color={Palette.maroon} />
             ) : (
               <>
-                <Ionicons name="document-outline" size={17} color={Palette.maroon} />
-                <Text style={styles.reopenBtnText}>PDF</Text>
+                <Ionicons name="document-text-outline" size={17} color={Palette.maroon} />
+                <Text style={styles.reopenBtnText}>Slip</Text>
               </>
             )}
           </Pressable>
