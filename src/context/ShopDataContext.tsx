@@ -70,6 +70,8 @@ import {
 } from '@/types/khata';
 import {
   CommitmentStatus,
+  buildSmsReminderText,
+  buildSmsUrl,
   buildWhatsAppReminderText,
   buildWhatsAppUrl,
   endOfDayMs,
@@ -92,7 +94,11 @@ import {
   computeOldestUnpaidBillDate,
   resolveCustomerCategory,
 } from '@/utils/category';
-import { buildGirviWhatsAppText, calculateGirviInterest } from '@/utils/girvi';
+import {
+  buildGirviSmsText,
+  buildGirviWhatsAppText,
+  calculateGirviInterest,
+} from '@/utils/girvi';
 import {
   computeCustomerTotalsFromLedger,
   computePerBillLiveStatus,
@@ -521,6 +527,10 @@ interface ShopDataContextValue {
     customer: Customer,
     options?: { latestItemOverride?: string; onMissingPhone?: () => void }
   ) => Promise<void>;
+  sendSmsReminder: (
+    customer: Customer,
+    options?: { latestItemOverride?: string; onMissingPhone?: () => void }
+  ) => Promise<void>;
   // Girvi Operations
   addGirvi: (input: GirviInput) => Promise<string>;
   editGirvi: (girviId: string, input: GirviInput) => Promise<void>;
@@ -529,6 +539,10 @@ interface ShopDataContextValue {
   toggleGirviHardCopy: (girviId: string, added: boolean) => Promise<void>;
   removeGirvi: (girviId: string) => Promise<void>;
   sendGirviWhatsAppReminder: (
+    entry: GirviEntry,
+    options?: { onMissingPhone?: () => void }
+  ) => Promise<void>;
+  sendGirviSmsReminder: (
     entry: GirviEntry,
     options?: { onMissingPhone?: () => void }
   ) => Promise<void>;
@@ -1750,6 +1764,35 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
     [uid, isDemoMode]
   );
 
+  const sendSmsReminder = useCallback(
+    async (
+      customer: Customer,
+      options?: { latestItemOverride?: string; onMissingPhone?: () => void }
+    ) => {
+      const targetPhone = isValidIndianPhone(customer.phone)
+        ? customer.phone
+        : getAllPhones(customer).find((p) => isValidIndianPhone(p));
+      if (!targetPhone) {
+        if (options?.onMissingPhone) {
+          options.onMissingPhone();
+        } else {
+          showAlert(
+            'Phone Number Missing',
+            `${customer.name} ji ka 10-digit mobile number save karein SMS bhejne ke liye.`
+          );
+        }
+        return;
+      }
+      const message = buildSmsReminderText(
+        customer,
+        shopProfile,
+        options?.latestItemOverride
+      );
+      await Linking.openURL(buildSmsUrl(targetPhone, message));
+    },
+    [shopProfile]
+  );
+
   const sendGirviWhatsAppReminder = useCallback(
     async (entry: GirviEntry, options?: { onMissingPhone?: () => void }) => {
       const targetPhone = isValidIndianPhone(entry.phone)
@@ -1769,6 +1812,28 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
       const message = buildGirviWhatsAppText(entry, shopProfile);
       const url = buildWhatsAppUrl(targetPhone, message);
       await Linking.openURL(url);
+    },
+    [shopProfile]
+  );
+
+  const sendGirviSmsReminder = useCallback(
+    async (entry: GirviEntry, options?: { onMissingPhone?: () => void }) => {
+      const targetPhone = isValidIndianPhone(entry.phone)
+        ? entry.phone
+        : getAllPhones(entry).find((p) => isValidIndianPhone(p));
+      if (!targetPhone) {
+        if (options?.onMissingPhone) {
+          options.onMissingPhone();
+        } else {
+          showAlert(
+            'Phone Number Missing',
+            `${entry.customerName} ji ka 10-digit mobile number save karein SMS bhejne ke liye.`
+          );
+        }
+        return;
+      }
+      const message = buildGirviSmsText(entry, shopProfile);
+      await Linking.openURL(buildSmsUrl(targetPhone, message));
     },
     [shopProfile]
   );
@@ -1816,6 +1881,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         subscribeLedgerForCustomer,
         getAllBackupData,
         sendWhatsAppReminder,
+        sendSmsReminder,
         addGirvi,
         editGirvi,
         releaseGirvi,
@@ -1823,6 +1889,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         toggleGirviHardCopy,
         removeGirvi,
         sendGirviWhatsAppReminder,
+        sendGirviSmsReminder,
       }}>
       {children}
     </ShopDataContext.Provider>

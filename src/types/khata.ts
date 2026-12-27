@@ -44,7 +44,7 @@ export const JEWELLERY_ITEM_SUGGESTIONS = [
   'Haar / Necklace',
 ];
 
-export const DEFAULT_WHATSAPP_TEMPLATE = `Namaste {customerName} ji (S/O {fatherName}, {village}),
+export const DEFAULT_WHATSAPP_TEMPLATE = `Namaste {customerName} ji ({relation} {fatherName}, {village}),
 
 *{shopName}*
 Aapka Khata Vivaran (Account Summary):
@@ -55,11 +55,32 @@ Aapka Khata Vivaran (Account Summary):
 Recent Saman: {recentSaman}
 Kripya suvidha anusar shesh rashi jama karwayein. Dhanyawad!`;
 
+export const DEFAULT_SMS_TEMPLATE = `Namaste {customerName} ji, {shopName}: Aapka Kul Bill {totalBilled}, Jama {totalPaid}, Shesh Baaki {balanceDue}. Recent: {recentSaman}. Kripya jama karwayein. Dhanyawad!`;
+
+export const DEFAULT_GIRVI_WHATSAPP_TEMPLATE = `Namaste {customerName} ji ({relation}, {village}),
+
+*{shopName}*
+Aapka *Girvi Khata Vivaran*:
+• Packet No: {packetNo}
+• Saman: {items}
+• Girvi Date: {girviDate} ({duration} → {billingMonths})
+• Mool (Principal): {principal}
+• Byaj Dar: {rate}% prati mahina (Simple • Full Month)
+• Ab tak ka Byaj: {interest}
+• *Kul Chhudwane ki Rashi: {totalPayable}*
+
+Kripya suvidha anusar sampark karein. Dhanyawad!`;
+
+export const DEFAULT_GIRVI_SMS_TEMPLATE = `Namaste {customerName} ji, {shopName} Girvi: {items}, Mool {principal}, Rate {rate}%/mo ({duration} -> {billingMonths}), Byaj {interest}, Kul Rashi {totalPayable}. Dhanyawad!`;
+
 export interface ShopProfile {
   shopName: string;
   shopPhone: string;
   shopAddress: string;
   whatsappTemplate: string;
+  smsTemplate?: string;
+  girviWhatsappTemplate?: string;
+  girviSmsTemplate?: string;
 }
 
 export const DEFAULT_SHOP_PROFILE: ShopProfile = {
@@ -67,6 +88,9 @@ export const DEFAULT_SHOP_PROFILE: ShopProfile = {
   shopPhone: '',
   shopAddress: '',
   whatsappTemplate: DEFAULT_WHATSAPP_TEMPLATE,
+  smsTemplate: DEFAULT_SMS_TEMPLATE,
+  girviWhatsappTemplate: DEFAULT_GIRVI_WHATSAPP_TEMPLATE,
+  girviSmsTemplate: DEFAULT_GIRVI_SMS_TEMPLATE,
 };
 
 export interface Customer {

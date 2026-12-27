@@ -1,6 +1,9 @@
+import { Platform } from 'react-native';
+
 import {
   Customer,
   CustomerRelation,
+  DEFAULT_SMS_TEMPLATE,
   MetalPurity,
   RelationType,
   ShopProfile,
@@ -303,6 +306,47 @@ export function buildWhatsAppReminderText(
 export function buildWhatsAppUrl(phone: string, message: string): string {
   const cleanPhone = sanitizeIndianPhone(phone);
   return `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(message)}`;
+}
+
+export function buildSmsReminderText(
+  customer: Customer,
+  shopProfile: ShopProfile,
+  latestItemOverride?: string
+): string {
+  const template = shopProfile.smsTemplate?.trim() || DEFAULT_SMS_TEMPLATE;
+  const recentSaman =
+    latestItemOverride || customer.latestItemSummary || 'Purana Khata';
+  const relType = resolveRelationType(customer);
+  const cleanGuardian = stripRelationPrefix(customer.fatherName || '') || '-';
+  const relationLine = formatCustomerRelation(customer);
+
+  const replacements: Record<string, string> = {
+    '{customerName}': customer.name,
+    '{Customer Name}': customer.name,
+    '{relation}': relType,
+    '{fatherName}': cleanGuardian,
+    '{Father Name}': cleanGuardian,
+    '{village}': customer.village || '-',
+    '{Village}': customer.village || '-',
+    '{shopName}': shopProfile.shopName || 'Jewellers Surya Kumar and Sons',
+    '{totalBilled}': formatINR(customer.totalBilled),
+    '{totalPaid}': formatINR(customer.totalPaid),
+    '{balanceDue}': formatINR(customer.balanceDue),
+    '{recentSaman}': recentSaman,
+    '{Latest Item & Date}': recentSaman,
+  };
+
+  let message = template.replace(/\b(?:S\/O|W\/O|D\/O|Putra:?)\s*\{fatherName\}/gi, relationLine);
+  for (const [token, value] of Object.entries(replacements)) {
+    message = message.split(token).join(value);
+  }
+  return message.replace(/\*/g, '');
+}
+
+export function buildSmsUrl(phone: string, message: string): string {
+  const cleanPhone = sanitizeIndianPhone(phone);
+  const sep = Platform.OS === 'ios' ? '&' : '?';
+  return `sms:+91${cleanPhone}${sep}body=${encodeURIComponent(message)}`;
 }
 
 export function startOfDayMs(epochMs: number): number {

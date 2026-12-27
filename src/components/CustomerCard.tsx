@@ -17,12 +17,14 @@ interface CustomerCardProps {
   customer: Customer;
   onPress: () => void;
   onWhatsAppPress: () => void;
+  onSmsPress?: () => void;
 }
 
 export const CustomerCard = React.memo(function CustomerCard({
   customer,
   onPress,
   onWhatsAppPress,
+  onSmsPress,
 }: CustomerCardProps) {
   const [anchorNowMs] = useState(() => Date.now());
   const isBaaki = customer.balanceDue > 0;
@@ -147,26 +149,50 @@ export const CustomerCard = React.memo(function CustomerCard({
           ) : null}
         </View>
 
-        <Pressable
-          onPress={(e) => {
-            e.stopPropagation();
-            onWhatsAppPress();
-          }}
-          hitSlop={8}
-          style={({ pressed }) => [
-            styles.whatsappBtn,
-            !hasPhone && styles.whatsappBtnMuted,
-            pressed && styles.whatsappBtnPressed,
-          ]}>
-          <Ionicons
-            name="logo-whatsapp"
-            size={15}
-            color={hasPhone ? '#128C7E' : Palette.textMuted}
-          />
-          <Text style={[styles.whatsappText, !hasPhone && styles.whatsappTextMuted]}>
-            {hasPhone ? 'Reminder' : 'Add Ph'}
-          </Text>
-        </Pressable>
+        <View style={styles.msgBtnsRow}>
+          {onSmsPress && (
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                onSmsPress();
+              }}
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.smsBtn,
+                !hasPhone && styles.whatsappBtnMuted,
+                pressed && styles.whatsappBtnPressed,
+              ]}>
+              <Ionicons
+                name="chatbubble-ellipses-outline"
+                size={13}
+                color={hasPhone ? Palette.maroon : Palette.textMuted}
+              />
+              <Text style={[styles.smsText, !hasPhone && styles.whatsappTextMuted]}>
+                SMS
+              </Text>
+            </Pressable>
+          )}
+          <Pressable
+            onPress={(e) => {
+              e.stopPropagation();
+              onWhatsAppPress();
+            }}
+            hitSlop={8}
+            style={({ pressed }) => [
+              styles.whatsappBtn,
+              !hasPhone && styles.whatsappBtnMuted,
+              pressed && styles.whatsappBtnPressed,
+            ]}>
+            <Ionicons
+              name="logo-whatsapp"
+              size={15}
+              color={hasPhone ? '#128C7E' : Palette.textMuted}
+            />
+            <Text style={[styles.whatsappText, !hasPhone && styles.whatsappTextMuted]}>
+              {hasPhone ? 'Reminder' : 'Add Ph'}
+            </Text>
+          </Pressable>
+        </View>
       </View>
     </Pressable>
   );
@@ -309,6 +335,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: Radii.pill,
+  },
+  msgBtnsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  smsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Palette.maroonTint,
+    borderWidth: 1,
+    borderColor: Palette.ivoryBorder,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+  },
+  smsText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: Palette.maroon,
   },
   whatsappBtnMuted: {
     backgroundColor: Palette.ivorySurface,

@@ -45,6 +45,7 @@ export default function GirviDetailScreen() {
     toggleGirviHardCopy,
     removeGirvi,
     sendGirviWhatsAppReminder,
+    sendGirviSmsReminder,
   } = useShopData();
 
   const entry = useMemo(
@@ -434,7 +435,19 @@ export default function GirviDetailScreen() {
             }
             style={[styles.actionBtn, styles.waBtn]}>
             <Ionicons name="logo-whatsapp" size={17} color={Palette.white} />
-            <Text style={styles.actionBtnText}>WhatsApp</Text>
+            <Text style={styles.actionBtnText}>WA</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() =>
+              void sendGirviSmsReminder(entry, {
+                onMissingPhone: () =>
+                  router.push({ pathname: '/girvi/new', params: { editId: entry.id } }),
+              })
+            }
+            style={[styles.actionBtn, styles.smsActionBtn]}>
+            <Ionicons name="chatbubble-ellipses-outline" size={16} color={Palette.white} />
+            <Text style={styles.actionBtnText}>SMS</Text>
           </Pressable>
 
           <Pressable
@@ -843,8 +856,12 @@ const styles = StyleSheet.create({
     borderColor: Palette.maroon,
   },
   waBtn: {
-    flex: 1,
+    flex: 0.72,
     backgroundColor: '#128C7E',
+  },
+  smsActionBtn: {
+    flex: 0.72,
+    backgroundColor: Palette.maroon,
   },
   pdfBtn: {
     flex: 0.7,

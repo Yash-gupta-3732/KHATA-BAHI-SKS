@@ -27,6 +27,7 @@ export default function KhataScreen() {
     setKhataFilter,
     resetKhataFilter,
     sendWhatsAppReminder,
+    sendSmsReminder,
   } = useShopData();
 
   const [filterModalVisible, setFilterModalVisible] = useState(false);
@@ -194,6 +195,15 @@ export default function KhataScreen() {
             onPress={() => router.push({ pathname: '/customer/[id]', params: { id: item.id } })}
             onWhatsAppPress={() =>
               void sendWhatsAppReminder(item, {
+                onMissingPhone: () =>
+                  router.push({
+                    pathname: '/customer/new',
+                    params: { editId: item.id },
+                  }),
+              })
+            }
+            onSmsPress={() =>
+              void sendSmsReminder(item, {
                 onMissingPhone: () =>
                   router.push({
                     pathname: '/customer/new',

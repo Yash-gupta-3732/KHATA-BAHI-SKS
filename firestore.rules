@@ -29,7 +29,10 @@ service cloud.firestore {
           && (!('shopName' in request.resource.data) || isBoundedString(request.resource.data.shopName, 160))
           && (!('shopPhone' in request.resource.data) || isBoundedString(request.resource.data.shopPhone, 25))
           && (!('shopAddress' in request.resource.data) || isBoundedString(request.resource.data.shopAddress, 400))
-          && (!('whatsappTemplate' in request.resource.data) || isBoundedString(request.resource.data.whatsappTemplate, 2000));
+          && (!('whatsappTemplate' in request.resource.data) || isBoundedString(request.resource.data.whatsappTemplate, 2000))
+          && (!('smsTemplate' in request.resource.data) || isBoundedString(request.resource.data.smsTemplate, 2000))
+          && (!('girviWhatsappTemplate' in request.resource.data) || isBoundedString(request.resource.data.girviWhatsappTemplate, 2000))
+          && (!('girviSmsTemplate' in request.resource.data) || isBoundedString(request.resource.data.girviSmsTemplate, 2000));
       }
 
       match /customers/{customerId} {

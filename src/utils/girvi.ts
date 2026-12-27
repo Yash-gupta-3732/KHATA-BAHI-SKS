@@ -1,4 +1,11 @@
-import { GirviEntry, GirviLineItem, GirviMetal, ShopProfile } from '@/types/khata';
+import {
+  DEFAULT_GIRVI_SMS_TEMPLATE,
+  DEFAULT_GIRVI_WHATSAPP_TEMPLATE,
+  GirviEntry,
+  GirviLineItem,
+  GirviMetal,
+  ShopProfile,
+} from '@/types/khata';
 import {
   formatCustomerRelation,
   formatDateDDMMMYYYY,
@@ -97,18 +104,11 @@ export function calculateGirviInterest(
   };
 }
 
-export function buildGirviWhatsAppText(
+function buildGirviTemplateReplacements(
   entry: GirviEntry,
   shopProfile: ShopProfile,
-  asOfDateMs = Date.now()
-): string {
-  const calc = calculateGirviInterest(
-    entry.principalAmount,
-    entry.interestRateMonthly,
-    entry.girviDate,
-    entry.status === 'RELEASED' && entry.releaseDate ? entry.releaseDate : asOfDateMs
-  );
-  const relation = formatCustomerRelation(entry);
+  calc: GirviInterestBreakdown
+): Record<string, string> {
   const items = getGirviLineItems(entry);
   const itemsSummary =
     items.length > 1
@@ -128,13 +128,52 @@ export function buildGirviWhatsAppText(
           return `${it.name}${tags ? ` (${tags})` : ''}`;
         })();
 
-  if (entry.status === 'RELEASED') {
-    return `Namaste ${entry.customerName} ji (${relation}, ${entry.village || '-'}),
+  return {
+    '{customerName}': entry.customerName,
+    '{relation}': formatCustomerRelation(entry),
+    '{village}': entry.village || '-',
+    '{shopName}': shopProfile.shopName || 'Jewellers Surya Kumar and Sons',
+    '{packetNo}': entry.packetNo || '-',
+    '{items}': itemsSummary,
+    '{girviDate}': formatDateDDMMMYYYY(entry.girviDate),
+    '{duration}': calc.durationLabel,
+    '{billingMonths}': calc.billingLabel,
+    '{principal}': formatINR(entry.principalAmount),
+    '{rate}': String(entry.interestRateMonthly),
+    '{interest}': formatINR(calc.interestAmount),
+    '{totalPayable}': formatINR(calc.totalPayable),
+    '{commitmentDate}': entry.commitmentDate ? formatDateDDMMMYYYY(entry.commitmentDate) : '-',
+  };
+}
 
-*${shopProfile.shopName}*
+function applyTemplateTokens(template: string, replacements: Record<string, string>): string {
+  let msg = template;
+  for (const [token, value] of Object.entries(replacements)) {
+    msg = msg.split(token).join(value);
+  }
+  return msg;
+}
+
+export function buildGirviWhatsAppText(
+  entry: GirviEntry,
+  shopProfile: ShopProfile,
+  asOfDateMs = Date.now()
+): string {
+  const calc = calculateGirviInterest(
+    entry.principalAmount,
+    entry.interestRateMonthly,
+    entry.girviDate,
+    entry.status === 'RELEASED' && entry.releaseDate ? entry.releaseDate : asOfDateMs
+  );
+  const replacements = buildGirviTemplateReplacements(entry, shopProfile, calc);
+
+  if (entry.status === 'RELEASED') {
+    return `Namaste ${entry.customerName} ji (${replacements['{relation}']}, ${replacements['{village}']}),
+
+*${replacements['{shopName}']}*
 Aapka *Girvi Hisab Chhuda Diya Gaya Hai (RELEASED)*:
-• Saman (${items.length}): ${itemsSummary}
-• Girvi Date: ${formatDateDDMMMYYYY(entry.girviDate)}
+• Saman: ${replacements['{items}']}
+• Girvi Date: ${replacements['{girviDate}']}
 • Release Date: ${entry.releaseDate ? formatDateDDMMMYYYY(entry.releaseDate) : '-'}
 • Samay: ${calc.durationLabel} (${calc.billingLabel})
 • Mool (Principal): ${formatINR(entry.principalAmount)}
@@ -144,18 +183,27 @@ Aapka *Girvi Hisab Chhuda Diya Gaya Hai (RELEASED)*:
 Dhanyawad!`;
   }
 
-  return `Namaste ${entry.customerName} ji (${relation}, ${entry.village || '-'}),
+  const template = shopProfile.girviWhatsappTemplate?.trim() || DEFAULT_GIRVI_WHATSAPP_TEMPLATE;
+  return applyTemplateTokens(template, replacements);
+}
 
-*${shopProfile.shopName}*
-Aapka *Girvi Khata Vivaran*:
-${entry.packetNo ? `• Packet No: ${entry.packetNo}\n` : ''}• Saman (${items.length}): ${itemsSummary}
-• Girvi Date: ${formatDateDDMMMYYYY(entry.girviDate)} (${calc.durationLabel} → ${calc.billingLabel})
-• Mool (Principal): ${formatINR(entry.principalAmount)}
-• Byaj Dar: ${entry.interestRateMonthly}% prati mahina (Simple • Full Month)
-• Ab tak ka Byaj: ${formatINR(calc.interestAmount)}
-• *Kul Chhudwane ki Rashi: ${formatINR(calc.totalPayable)}*${
-    entry.commitmentDate ? `\n• Vaada Date: ${formatDateDDMMMYYYY(entry.commitmentDate)}` : ''
+export function buildGirviSmsText(
+  entry: GirviEntry,
+  shopProfile: ShopProfile,
+  asOfDateMs = Date.now()
+): string {
+  const calc = calculateGirviInterest(
+    entry.principalAmount,
+    entry.interestRateMonthly,
+    entry.girviDate,
+    entry.status === 'RELEASED' && entry.releaseDate ? entry.releaseDate : asOfDateMs
+  );
+  const replacements = buildGirviTemplateReplacements(entry, shopProfile, calc);
+
+  if (entry.status === 'RELEASED') {
+    return `Namaste ${entry.customerName} ji, ${replacements['{shopName}']} Girvi RELEASED: ${replacements['{items}']}, Mool ${formatINR(entry.principalAmount)}, Byaj ${formatINR(entry.releaseInterestAmount ?? calc.interestAmount)}, Kul Jama ${formatINR(entry.releaseTotalPaid ?? calc.totalPayable)}. Dhanyawad!`;
   }
 
-Kripya suvidha anusar sampark karein. Dhanyawad!`;
+  const template = shopProfile.girviSmsTemplate?.trim() || DEFAULT_GIRVI_SMS_TEMPLATE;
+  return applyTemplateTokens(template, replacements).replace(/\*/g, '');
 }

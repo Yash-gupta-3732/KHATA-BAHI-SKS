@@ -58,6 +58,7 @@ export default function CustomerDetailScreen() {
     toggleSaleHardCopy,
     togglePaymentHardCopy,
     sendWhatsAppReminder,
+    sendSmsReminder,
   } = useShopData();
 
   const cachedCustomer = customers.find((c) => c.id === id) || null;
@@ -153,6 +154,22 @@ export default function CustomerDetailScreen() {
 
   const handleWhatsApp = () => {
     void sendWhatsAppReminder(
+      {
+        ...customer,
+        totalBilled: displayBilled,
+        totalPaid: displayPaid,
+        balanceDue: displayBaaki,
+      },
+      {
+        latestItemOverride: latestSaleLabel,
+        onMissingPhone: () =>
+          router.push({ pathname: '/customer/new', params: { editId: customer.id } }),
+      }
+    );
+  };
+
+  const handleSms = () => {
+    void sendSmsReminder(
       {
         ...customer,
         totalBilled: displayBilled,
@@ -424,6 +441,9 @@ export default function CustomerDetailScreen() {
             <View style={styles.contactBtns}>
               <Pressable onPress={() => handleCall()} style={styles.iconCircleBtn}>
                 <Ionicons name="call" size={18} color={Palette.maroon} />
+              </Pressable>
+              <Pressable onPress={handleSms} style={styles.iconCircleBtn}>
+                <Ionicons name="chatbubble-ellipses-outline" size={17} color={Palette.maroon} />
               </Pressable>
               <Pressable onPress={handleWhatsApp} style={styles.waPillBtn}>
                 <Ionicons name="logo-whatsapp" size={18} color="#FFFFFF" />

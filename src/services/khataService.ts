@@ -400,6 +400,11 @@ export function subscribeShopProfile(
         shopPhone: String(d.shopPhone || ''),
         shopAddress: String(d.shopAddress || ''),
         whatsappTemplate: String(d.whatsappTemplate || DEFAULT_SHOP_PROFILE.whatsappTemplate),
+        smsTemplate: String(d.smsTemplate || DEFAULT_SHOP_PROFILE.smsTemplate),
+        girviWhatsappTemplate: String(
+          d.girviWhatsappTemplate || DEFAULT_SHOP_PROFILE.girviWhatsappTemplate
+        ),
+        girviSmsTemplate: String(d.girviSmsTemplate || DEFAULT_SHOP_PROFILE.girviSmsTemplate),
       };
       void writeCachedShopProfile(uid, profile);
       onData(profile);
@@ -416,6 +421,11 @@ export async function saveShopProfile(uid: string, profile: ShopProfile): Promis
     shopPhone: sanitizeIndianPhone(profile.shopPhone),
     shopAddress: profile.shopAddress.trim(),
     whatsappTemplate: profile.whatsappTemplate.trim() || DEFAULT_SHOP_PROFILE.whatsappTemplate,
+    smsTemplate: profile.smsTemplate?.trim() || DEFAULT_SHOP_PROFILE.smsTemplate,
+    girviWhatsappTemplate:
+      profile.girviWhatsappTemplate?.trim() || DEFAULT_SHOP_PROFILE.girviWhatsappTemplate,
+    girviSmsTemplate:
+      profile.girviSmsTemplate?.trim() || DEFAULT_SHOP_PROFILE.girviSmsTemplate,
   };
   await writeCachedShopProfile(uid, sanitized);
   await setDoc(shopProfileRef(uid), sanitized, { merge: true });

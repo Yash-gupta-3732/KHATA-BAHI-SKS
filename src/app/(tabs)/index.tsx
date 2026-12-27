@@ -42,6 +42,7 @@ export default function DashboardScreen() {
     toggleSaleHardCopy,
     togglePaymentHardCopy,
     sendWhatsAppReminder,
+    sendSmsReminder,
   } = useShopData();
 
   const [hardCopyModalVisible, setHardCopyModalVisible] = useState(false);
@@ -360,6 +361,17 @@ export default function DashboardScreen() {
                     <Ionicons name="logo-whatsapp" size={14} color="#128C7E" />
                     <Text style={[styles.commitMiniText, { color: '#128C7E' }]}>
                       WhatsApp
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      void sendSmsReminder(customer);
+                    }}
+                    style={styles.commitMiniBtn}>
+                    <Ionicons name="chatbubble-ellipses-outline" size={13} color={Palette.maroon} />
+                    <Text style={[styles.commitMiniText, { color: Palette.maroon }]}>
+                      SMS
                     </Text>
                   </Pressable>
                   <Pressable

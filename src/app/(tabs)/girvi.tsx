@@ -34,6 +34,7 @@ export default function GirviScreen() {
     girviSummary,
     toggleGirviHardCopy,
     sendGirviWhatsAppReminder,
+    sendGirviSmsReminder,
   } = useShopData();
 
   const [search, setSearch] = useState('');
@@ -260,24 +261,44 @@ export default function GirviScreen() {
             )}
           </View>
 
-          <Pressable
-            onPress={(e) => {
-              e.stopPropagation();
-              void sendGirviWhatsAppReminder(item, {
-                onMissingPhone: () =>
-                  router.push({ pathname: '/girvi/new', params: { editId: item.id } }),
-              });
-            }}
-            style={[styles.waBtn, !hasPhone && styles.waBtnMuted]}>
-            <Ionicons
-              name="logo-whatsapp"
-              size={14}
-              color={hasPhone ? '#128C7E' : Palette.textMuted}
-            />
-            <Text style={[styles.waText, !hasPhone && { color: Palette.textSecondary }]}>
-              {hasPhone ? 'Slip' : 'Add Ph'}
-            </Text>
-          </Pressable>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                void sendGirviSmsReminder(item, {
+                  onMissingPhone: () =>
+                    router.push({ pathname: '/girvi/new', params: { editId: item.id } }),
+                });
+              }}
+              style={[styles.smsBtn, !hasPhone && styles.waBtnMuted]}>
+              <Ionicons
+                name="chatbubble-ellipses-outline"
+                size={13}
+                color={hasPhone ? Palette.maroon : Palette.textMuted}
+              />
+              <Text style={[styles.smsText, !hasPhone && { color: Palette.textSecondary }]}>
+                SMS
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                void sendGirviWhatsAppReminder(item, {
+                  onMissingPhone: () =>
+                    router.push({ pathname: '/girvi/new', params: { editId: item.id } }),
+                });
+              }}
+              style={[styles.waBtn, !hasPhone && styles.waBtnMuted]}>
+              <Ionicons
+                name="logo-whatsapp"
+                size={14}
+                color={hasPhone ? '#128C7E' : Palette.textMuted}
+              />
+              <Text style={[styles.waText, !hasPhone && { color: Palette.textSecondary }]}>
+                {hasPhone ? 'Slip' : 'Add Ph'}
+              </Text>
+            </Pressable>
+          </View>
         </View>
       </Pressable>
     );
@@ -760,6 +781,22 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '700',
     color: '#128C7E',
+  },
+  smsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Palette.maroonTint,
+    borderWidth: 1,
+    borderColor: Palette.ivoryBorder,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+  },
+  smsText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: Palette.maroon,
   },
   redText: {
     color: Palette.baakiRed,

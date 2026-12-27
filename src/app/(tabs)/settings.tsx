@@ -24,7 +24,12 @@ import {
 } from '@/services/exportService';
 import { checkAndPromptForOtaUpdate, getInstalledUpdateSummary } from '@/services/otaUpdateService';
 import { confirmAction, showAlert } from '@/utils/dialogs';
-import { DEFAULT_WHATSAPP_TEMPLATE } from '@/types/khata';
+import {
+  DEFAULT_GIRVI_SMS_TEMPLATE,
+  DEFAULT_GIRVI_WHATSAPP_TEMPLATE,
+  DEFAULT_SMS_TEMPLATE,
+  DEFAULT_WHATSAPP_TEMPLATE,
+} from '@/types/khata';
 
 const TEMPLATE_TOKENS = [
   '{customerName}',
@@ -35,6 +40,21 @@ const TEMPLATE_TOKENS = [
   '{totalPaid}',
   '{balanceDue}',
   '{recentSaman}',
+];
+
+const GIRVI_TEMPLATE_TOKENS = [
+  '{customerName}',
+  '{relation}',
+  '{village}',
+  '{packetNo}',
+  '{items}',
+  '{girviDate}',
+  '{duration}',
+  '{billingMonths}',
+  '{principal}',
+  '{rate}',
+  '{interest}',
+  '{totalPayable}',
 ];
 
 export default function SettingsScreen() {
@@ -53,12 +73,22 @@ export default function SettingsScreen() {
     shopPhone?: string;
     shopAddress?: string;
     whatsappTemplate?: string;
+    smsTemplate?: string;
+    girviWhatsappTemplate?: string;
+    girviSmsTemplate?: string;
   }>({});
 
   const shopName = draft.shopName ?? shopProfile.shopName;
   const shopPhone = draft.shopPhone ?? shopProfile.shopPhone;
   const shopAddress = draft.shopAddress ?? shopProfile.shopAddress;
   const whatsappTemplate = draft.whatsappTemplate ?? shopProfile.whatsappTemplate;
+  const smsTemplate = draft.smsTemplate ?? shopProfile.smsTemplate ?? DEFAULT_SMS_TEMPLATE;
+  const girviWhatsappTemplate =
+    draft.girviWhatsappTemplate ??
+    shopProfile.girviWhatsappTemplate ??
+    DEFAULT_GIRVI_WHATSAPP_TEMPLATE;
+  const girviSmsTemplate =
+    draft.girviSmsTemplate ?? shopProfile.girviSmsTemplate ?? DEFAULT_GIRVI_SMS_TEMPLATE;
 
   const [savingProfile, setSavingProfile] = useState(false);
   const [exportingType, setExportingType] = useState<string | null>(null);
@@ -76,6 +106,9 @@ export default function SettingsScreen() {
         shopPhone,
         shopAddress,
         whatsappTemplate,
+        smsTemplate,
+        girviWhatsappTemplate,
+        girviSmsTemplate,
       });
       setDraft({});
       showAlert('Saved', 'Shop profile & WhatsApp template save ho gaya!');
@@ -327,6 +360,109 @@ export default function SettingsScreen() {
                 setDraft((d) => ({
                   ...d,
                   whatsappTemplate: `${d.whatsappTemplate ?? shopProfile.whatsappTemplate} ${tok}`,
+                }))
+              }
+              style={styles.tokenChip}>
+              <Text style={styles.tokenText}>{tok}</Text>
+            </Pressable>
+          ))}
+        </View>
+
+        <View style={styles.templateLabelRow}>
+          <Text style={styles.label}>Khata SMS Template (Normal Udhaar)</Text>
+          <Pressable
+            onPress={() => setDraft((d) => ({ ...d, smsTemplate: DEFAULT_SMS_TEMPLATE }))}>
+            <Text style={styles.resetLink}>Reset Default</Text>
+          </Pressable>
+        </View>
+        <TextInput
+          value={smsTemplate}
+          onChangeText={(t) => setDraft((d) => ({ ...d, smsTemplate: t }))}
+          multiline
+          numberOfLines={4}
+          textAlignVertical="top"
+          style={[styles.input, styles.textArea]}
+        />
+        <View style={styles.tokenWrap}>
+          {TEMPLATE_TOKENS.map((tok) => (
+            <Pressable
+              key={`sms-${tok}`}
+              onPress={() =>
+                setDraft((d) => ({
+                  ...d,
+                  smsTemplate: `${d.smsTemplate ?? shopProfile.smsTemplate ?? DEFAULT_SMS_TEMPLATE} ${tok}`,
+                }))
+              }
+              style={styles.tokenChip}>
+              <Text style={styles.tokenText}>{tok}</Text>
+            </Pressable>
+          ))}
+        </View>
+
+        <View style={styles.templateLabelRow}>
+          <Text style={styles.label}>Girvi WhatsApp Template</Text>
+          <Pressable
+            onPress={() =>
+              setDraft((d) => ({
+                ...d,
+                girviWhatsappTemplate: DEFAULT_GIRVI_WHATSAPP_TEMPLATE,
+              }))
+            }>
+            <Text style={styles.resetLink}>Reset Default</Text>
+          </Pressable>
+        </View>
+        <TextInput
+          value={girviWhatsappTemplate}
+          onChangeText={(t) => setDraft((d) => ({ ...d, girviWhatsappTemplate: t }))}
+          multiline
+          numberOfLines={6}
+          textAlignVertical="top"
+          style={[styles.input, styles.textArea]}
+        />
+        <View style={styles.tokenWrap}>
+          {GIRVI_TEMPLATE_TOKENS.map((tok) => (
+            <Pressable
+              key={`gwa-${tok}`}
+              onPress={() =>
+                setDraft((d) => ({
+                  ...d,
+                  girviWhatsappTemplate: `${d.girviWhatsappTemplate ?? shopProfile.girviWhatsappTemplate ?? DEFAULT_GIRVI_WHATSAPP_TEMPLATE} ${tok}`,
+                }))
+              }
+              style={styles.tokenChip}>
+              <Text style={styles.tokenText}>{tok}</Text>
+            </Pressable>
+          ))}
+        </View>
+
+        <View style={styles.templateLabelRow}>
+          <Text style={styles.label}>Girvi SMS Template (Plain Text)</Text>
+          <Pressable
+            onPress={() =>
+              setDraft((d) => ({
+                ...d,
+                girviSmsTemplate: DEFAULT_GIRVI_SMS_TEMPLATE,
+              }))
+            }>
+            <Text style={styles.resetLink}>Reset Default</Text>
+          </Pressable>
+        </View>
+        <TextInput
+          value={girviSmsTemplate}
+          onChangeText={(t) => setDraft((d) => ({ ...d, girviSmsTemplate: t }))}
+          multiline
+          numberOfLines={4}
+          textAlignVertical="top"
+          style={[styles.input, styles.textArea]}
+        />
+        <View style={styles.tokenWrap}>
+          {GIRVI_TEMPLATE_TOKENS.map((tok) => (
+            <Pressable
+              key={`gsms-${tok}`}
+              onPress={() =>
+                setDraft((d) => ({
+                  ...d,
+                  girviSmsTemplate: `${d.girviSmsTemplate ?? shopProfile.girviSmsTemplate ?? DEFAULT_GIRVI_SMS_TEMPLATE} ${tok}`,
                 }))
               }
               style={styles.tokenChip}>
