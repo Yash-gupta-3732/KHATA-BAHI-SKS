@@ -12,6 +12,7 @@ import {
 
 import { Palette, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useShopData } from '@/context/ShopDataContext';
+import { generateAndShareSingleBillPdf } from '@/services/exportService';
 import { Customer, JamaPayment, SaleTransaction } from '@/types/khata';
 import { confirmAction, showAlert } from '@/utils/dialogs';
 import {
@@ -31,6 +32,7 @@ export default function BillDetailScreen() {
   }>();
   const {
     customers,
+    shopProfile,
     subscribeLedgerForCustomer,
     removeSale,
     removePayment,
@@ -43,6 +45,7 @@ export default function BillDetailScreen() {
   const [transactions, setTransactions] = useState<SaleTransaction[]>([]);
   const [payments, setPayments] = useState<JamaPayment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
 
   useEffect(() => {
     if (!customerId) return;
@@ -163,6 +166,24 @@ export default function BillDetailScreen() {
     }
   };
 
+  const handleShareBillPdf = async () => {
+    if (!customer || !sale) return;
+    setGeneratingPdf(true);
+    try {
+      await generateAndShareSingleBillPdf(
+        customer,
+        sale,
+        transactions,
+        payments,
+        shopProfile
+      );
+    } catch (err) {
+      showAlert('PDF Error', err instanceof Error ? err.message : 'Bill PDF failed');
+    } finally {
+      setGeneratingPdf(false);
+    }
+  };
+
   const commitmentStatus = getCommitmentStatus(sale.commitmentDate, liveBaaki);
 
   return (
@@ -273,7 +294,20 @@ export default function BillDetailScreen() {
             }
             style={[styles.actionBtn, styles.editBtn]}>
             <Ionicons name="create-outline" size={17} color={Palette.maroon} />
-            <Text style={styles.editBtnText}>Edit Bill</Text>
+            <Text style={styles.editBtnText}>Edit</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => void handleShareBillPdf()}
+            disabled={generatingPdf}
+            style={[styles.actionBtn, styles.pdfBtn]}>
+            {generatingPdf ? (
+              <ActivityIndicator size="small" color={Palette.maroon} />
+            ) : (
+              <>
+                <Ionicons name="document-text-outline" size={17} color={Palette.maroon} />
+                <Text style={styles.editBtnText}>Bill PDF</Text>
+              </>
+            )}
           </Pressable>
         </View>
 
@@ -703,14 +737,20 @@ const styles = StyleSheet.create({
     ...Shadows.card,
   },
   jamaBtn: {
-    flex: 1.5,
+    flex: 1.45,
     backgroundColor: Palette.jamaGreen,
   },
   editBtn: {
-    flex: 1,
+    flex: 0.72,
     backgroundColor: Palette.white,
     borderWidth: 1,
     borderColor: Palette.maroon,
+  },
+  pdfBtn: {
+    flex: 0.95,
+    backgroundColor: Palette.goldTint,
+    borderWidth: 1,
+    borderColor: Palette.gold,
   },
   actionBtnText: {
     fontSize: 13,

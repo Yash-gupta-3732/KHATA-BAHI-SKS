@@ -429,7 +429,7 @@ export async function generateAndShareCustomerPdf(
     : `<tr><td colspan="5" class="empty">Koi jama entry nahi hai.</td></tr>`;
 
   const safeName = customer.name.replace(/[^a-zA-Z0-9]/g, '_');
-  const filename = `${safeName}_Khata_Slip.pdf`;
+  const filename = `${safeName}_Bill_Slip.pdf`;
 
   const html = `
     <!DOCTYPE html>
@@ -482,7 +482,7 @@ export async function generateAndShareCustomerPdf(
         <div class="header">
           <div>
             <h1 class="brand">${escapeHtml(shopProfile.shopName)}</h1>
-            <div class="tagline">Khata Bahi • Customer Udhaar Statement</div>
+            <div class="tagline">Bill &amp; Payment Receipt</div>
           </div>
           <div class="shop-meta">
             <div>Date: ${escapeHtml(formatDateDDMMMYYYY(Date.now()))}</div>
@@ -595,7 +595,7 @@ export async function generateAndShareCustomerPdf(
             <div>
               <span class="final-net-label">Updated Net Baaki (Shesh Rashi)</span>
               <span class="status-pill ${liveBalanceDue > 0 ? 'status-due' : 'status-paid'}">
-                ${liveBalanceDue > 0 ? 'BAAKI PENDING' : 'HISAB SETTLED'}
+                ${liveBalanceDue > 0 ? 'SHESH BAAKI' : 'PAID IN FULL'}
               </span>
             </div>
             <span class="final-net-val ${liveBalanceDue > 0 ? 'red' : 'green'}">
@@ -606,6 +606,239 @@ export async function generateAndShareCustomerPdf(
 
         <div class="footer">
           ${escapeHtml(shopProfile.shopName)} • Generated via Khata Bahi App • Dhanyawad!
+        </div>
+      </body>
+    </html>
+  `;
+
+  await exportHtmlAsPdf(html, filename);
+}
+
+export async function generateAndShareSingleBillPdf(
+  customer: Customer,
+  sale: SaleTransaction,
+  allTransactions: SaleTransaction[],
+  allPayments: JamaPayment[],
+  shopProfile: ShopProfile
+): Promise<void> {
+  const perBillStatus = computePerBillLiveStatus(allTransactions, allPayments);
+  const billStatus = perBillStatus.get(sale.id);
+  const accountTotals = computeCustomerTotalsFromLedger(allTransactions, allPayments);
+  const lineItems = getSaleLineItems(sale);
+  const billRefText = formatBillRef(sale.billBookNo, sale.billNo);
+  const purchaseJama = sale.initialPaid + sale.oldExchangeAmount;
+  const totalJamaOnBill = billStatus?.totalJamaOnBill ?? purchaseJama;
+  const liveBillBaaki = billStatus?.liveBaaki ?? sale.totalAmount - purchaseJama;
+
+  const linkedPayments = allPayments
+    .filter((p) => p.linkedTxId === sale.id)
+    .sort((a, b) => a.date - b.date || a.createdAt - b.createdAt);
+  const linkedSum = linkedPayments.reduce((sum, p) => sum + p.amount, 0);
+  const generalApplied = Math.max(0, (billStatus?.installmentsApplied ?? 0) - linkedSum);
+
+  const itemRowsHtml = lineItems
+    .map((it, idx) => {
+      const meta = [it.metalPurity || '', it.weightGrams ? `${it.weightGrams} g` : '']
+        .filter(Boolean)
+        .join(' • ');
+      return `
+        <tr>
+          <td>${idx + 1}</td>
+          <td>
+            <strong>${escapeHtml(it.name)}</strong>
+            ${meta ? `<div class="sub">${escapeHtml(meta)}</div>` : ''}
+          </td>
+          <td class="num">${it.weightGrams ? `${it.weightGrams} g` : '-'}</td>
+          <td class="num"><strong>${formatINR(it.price)}</strong></td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  const jamaRows: string[] = [];
+  if (sale.oldExchangeAmount > 0) {
+    jamaRows.push(`
+      <tr>
+        <td>${escapeHtml(formatDateDDMMMYYYY(sale.date))}</td>
+        <td><span class="badge">Old Gold/Silver Exchange</span></td>
+        <td>${escapeHtml(sale.oldExchangeDetails || 'Exchange credit')}</td>
+        <td class="num green"><strong>+${formatINR(sale.oldExchangeAmount)}</strong></td>
+      </tr>
+    `);
+  }
+  if (sale.initialPaid > 0) {
+    jamaRows.push(`
+      <tr>
+        <td>${escapeHtml(formatDateDDMMMYYYY(sale.date))}</td>
+        <td><span class="badge">Initial Jama</span></td>
+        <td>Paid at purchase</td>
+        <td class="num green"><strong>+${formatINR(sale.initialPaid)}</strong></td>
+      </tr>
+    `);
+  }
+  for (const p of linkedPayments) {
+    jamaRows.push(`
+      <tr>
+        <td>${escapeHtml(formatDateDDMMMYYYY(p.date))}</td>
+        <td><span class="badge">${escapeHtml(p.mode)}</span></td>
+        <td>${escapeHtml(p.notes || 'Installment Jama')}</td>
+        <td class="num green"><strong>+${formatINR(p.amount)}</strong></td>
+      </tr>
+    `);
+  }
+  if (generalApplied > 0) {
+    jamaRows.push(`
+      <tr>
+        <td>-</td>
+        <td><span class="badge">Account Jama</span></td>
+        <td>Adjusted against this bill</td>
+        <td class="num green"><strong>+${formatINR(generalApplied)}</strong></td>
+      </tr>
+    `);
+  }
+
+  const jamaSectionHtml = jamaRows.length
+    ? jamaRows.join('')
+    : `<tr><td colspan="4" class="empty">Is bill par abhi tak koi jama darj nahi hua hai.</td></tr>`;
+
+  const safeName = customer.name.replace(/[^a-zA-Z0-9]/g, '_');
+  const billTag = sale.billNo ? `Bill_${sale.billNo.replace(/[^a-zA-Z0-9]/g, '_')}` : 'Bill';
+  const filename = `${safeName}_${billTag}.pdf`;
+
+  const html = `
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <meta charset="utf-8" />
+        <title>${escapeHtml(filename.replace(/\.pdf$/i, ''))}</title>
+        <style>
+          @page { size: A4; margin: 14mm; }
+          * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+          body { font-family: Helvetica, Arial, sans-serif; color: #182328; padding: 14px; background: #FFFFFF; margin: 0; }
+          .header { border-bottom: 3px solid #477785; padding-bottom: 14px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: flex-end; }
+          .brand { color: #477785; font-size: 23px; font-weight: 800; margin: 0; }
+          .tagline { color: #A6771A; font-size: 11px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; margin-top: 4px; }
+          .shop-meta { font-size: 11px; color: #4D6169; text-align: right; line-height: 1.5; }
+          .customer-box { background: #F4F7F8; border: 1px solid #D4DFE3; border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; display: flex; justify-content: space-between; gap: 12px; }
+          .customer-name { font-size: 17px; font-weight: 800; color: #182328; margin: 0 0 3px 0; }
+          .customer-sub { font-size: 11.5px; color: #4D6169; margin: 2px 0; }
+          .bill-meta { text-align: right; font-size: 11.5px; color: #182328; white-space: nowrap; }
+          h3 { color: #477785; font-size: 13.5px; margin: 16px 0 8px 0; border-left: 4px solid #D9A438; padding-left: 8px; }
+          table { width: 100%; border-collapse: collapse; font-size: 12px; }
+          th { background: #477785; color: #FFFFFF; text-align: left; padding: 8px 7px; font-size: 10.5px; }
+          td { border-bottom: 1px solid #E4ECEF; padding: 8px 7px; vertical-align: top; }
+          .num { text-align: right; white-space: nowrap; }
+          .sub { font-size: 10px; color: #4D6169; margin-top: 2px; }
+          .badge { display: inline-block; background: #EAF6EF; color: #1B7F4C; padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; }
+          .empty { text-align: center; color: #7B8D94; padding: 12px; }
+          .red { color: #C62828; }
+          .green { color: #1B7F4C; }
+          .final-box { margin-top: 18px; border: 1.5px solid #D9A438; border-radius: 10px; background: #F4F7F8; padding: 14px 16px; page-break-inside: avoid; }
+          .final-row { display: flex; justify-content: space-between; font-size: 12.5px; padding: 4px 0; color: #182328; }
+          .final-divider { border-top: 1.5px dashed #D9A438; margin: 8px 0; }
+          .final-net-row { display: flex; justify-content: space-between; align-items: center; padding-top: 2px; }
+          .final-net-label { font-size: 15px; font-weight: 800; color: #477785; }
+          .final-net-val { font-size: 21px; font-weight: 800; }
+          .status-pill { display: inline-block; font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; margin-left: 8px; vertical-align: middle; }
+          .status-paid { background: #EAF6EF; color: #1B7F4C; border: 1px solid #B8E0C9; }
+          .status-due { background: #FDECEC; color: #C62828; border: 1px solid #F5C2C2; }
+          .acct-note { margin-top: 10px; font-size: 11px; color: #4D6169; border-top: 1px solid #D4DFE3; padding-top: 8px; display: flex; justify-content: space-between; }
+          .footer { margin-top: 22px; border-top: 1px dashed #D9A438; padding-top: 10px; font-size: 11px; color: #4D6169; text-align: center; }
+        </style>
+      </head>
+      <body>
+        <div class="header">
+          <div>
+            <h1 class="brand">${escapeHtml(shopProfile.shopName)}</h1>
+            <div class="tagline">Bill / Cash-Credit Receipt</div>
+          </div>
+          <div class="shop-meta">
+            ${shopProfile.shopPhone ? `<div>Ph: +91 ${escapeHtml(shopProfile.shopPhone)}</div>` : ''}
+            ${shopProfile.shopAddress ? `<div>${escapeHtml(shopProfile.shopAddress)}</div>` : ''}
+            <div>Printed: ${escapeHtml(formatDateDDMMMYYYY(Date.now()))}</div>
+          </div>
+        </div>
+
+        <div class="customer-box">
+          <div>
+            <div class="customer-name">${escapeHtml(customer.name)}</div>
+            <div class="customer-sub">
+              ${escapeHtml(formatCustomerRelation(customer))} • Gaon: <strong>${escapeHtml(customer.village || '-')}</strong>${
+                customer.paraMohalla ? ` • ${escapeHtml(customer.paraMohalla)}` : ''
+              }
+            </div>
+            ${
+              getAllPhones(customer).length > 0
+                ? `<div class="customer-sub">Mob: ${getAllPhones(customer).map((p) => `+91 ${escapeHtml(p)}`).join(', ')}</div>`
+                : ''
+            }
+          </div>
+          <div class="bill-meta">
+            <div><strong>Bill Date:</strong> ${escapeHtml(formatDateDDMMMYYYY(sale.date))}</div>
+            ${billRefText ? `<div><strong>${escapeHtml(billRefText)}</strong></div>` : ''}
+            ${sale.commitmentDate && liveBillBaaki > 0 ? `<div><strong>Due Date:</strong> ${escapeHtml(formatDateDDMMMYYYY(sale.commitmentDate))}</div>` : ''}
+          </div>
+        </div>
+
+        <h3>Saman Vivaran (${lineItems.length} ${lineItems.length === 1 ? 'Item' : 'Items'})</h3>
+        <table>
+          <thead>
+            <tr>
+              <th style="width:32px;">#</th>
+              <th>Item Details</th>
+              <th class="num">Weight</th>
+              <th class="num">Amount</th>
+            </tr>
+          </thead>
+          <tbody>${itemRowsHtml}</tbody>
+        </table>
+
+        <h3>Jama / Payment Details (Is Bill Par)</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Mode</th>
+              <th>Details</th>
+              <th class="num">Amount</th>
+            </tr>
+          </thead>
+          <tbody>${jamaSectionHtml}</tbody>
+        </table>
+
+        <div class="final-box">
+          ${
+            (sale.discountAmount ?? 0) > 0
+              ? `<div class="final-row"><span>Saman Subtotal</span><strong>${formatINR(sale.subtotalAmount ?? sale.totalAmount + (sale.discountAmount ?? 0))}</strong></div>
+                 <div class="final-row"><span>Discount (Chhoot)</span><strong class="green">-${formatINR(sale.discountAmount ?? 0)}</strong></div>`
+              : ''
+          }
+          <div class="final-row"><span>Total Bill</span><strong>${formatINR(sale.totalAmount)}</strong></div>
+          <div class="final-row"><span>Total Jama (Cash / UPI / Exchange)</span><strong class="green">-${formatINR(totalJamaOnBill)}</strong></div>
+          <div class="final-divider"></div>
+          <div class="final-net-row">
+            <div>
+              <span class="final-net-label">Shesh Baaki (Is Bill Par)</span>
+              <span class="status-pill ${liveBillBaaki > 0 ? 'status-due' : 'status-paid'}">
+                ${liveBillBaaki > 0 ? 'SHESH BAAKI' : 'PAID IN FULL'}
+              </span>
+            </div>
+            <span class="final-net-val ${liveBillBaaki > 0 ? 'red' : 'green'}">${formatINR(liveBillBaaki)}</span>
+          </div>
+          ${
+            Math.abs(accountTotals.balanceDue - liveBillBaaki) > 0.5
+              ? `<div class="acct-note">
+                   <span>Kul Khata Baaki (Sabhi Bills Milakar):</span>
+                   <strong class="${accountTotals.balanceDue > 0 ? 'red' : 'green'}">${formatINR(accountTotals.balanceDue)}</strong>
+                 </div>`
+              : ''
+          }
+        </div>
+
+        ${sale.notes ? `<div style="margin-top:12px;font-size:11.5px;color:#4D6169;"><strong>Note:</strong> ${escapeHtml(sale.notes)}</div>` : ''}
+
+        <div class="footer">
+          ${escapeHtml(shopProfile.shopName)} • Dhanyawad! Phir Padharein.
         </div>
       </body>
     </html>
