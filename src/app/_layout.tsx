@@ -103,6 +103,10 @@ function RootNavigator() {
         options={{ title: 'Naya Girvi Entry', presentation: 'modal' }}
       />
       <Stack.Screen
+        name="girvi/customer/[key]"
+        options={{ title: 'Girvi Portfolio', headerBackTitle: 'Back' }}
+      />
+      <Stack.Screen
         name="girvi/[id]"
         options={{ title: 'Girvi Detail', headerBackTitle: 'Back' }}
       />

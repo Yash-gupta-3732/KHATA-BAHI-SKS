@@ -293,7 +293,7 @@ export default function SettingsScreen() {
           <View style={styles.actionMid}>
             <Text style={styles.actionTitle}>Girvi Khata CSV Backup</Text>
             <Text style={styles.actionSub}>
-              {girviEntries.length} girvi entries with simple interest & release status
+              {girviEntries.length} girvi entries with annual compound interest & release status
             </Text>
           </View>
           {exportingType === 'girvi_csv' ? (

@@ -42,7 +42,12 @@ import {
   sanitizeIndianPhone,
   sanitizeRelations,
 } from '@/utils/format';
-import { calculateGirviInterest, getGirviLineItems } from '@/utils/girvi';
+import {
+  calculateGirviInterest,
+  getGirviLineItems,
+  GirviCustomerPortfolio,
+  groupGirviIntoPortfolios,
+} from '@/utils/girvi';
 import { roundMoney } from '@/utils/ledger';
 
 interface GirviItemDraft {
@@ -69,7 +74,10 @@ function makeEmptyGirviRow(): GirviItemDraft {
 
 export default function AddOrEditGirviScreen() {
   const router = useRouter();
-  const { editId } = useLocalSearchParams<{ editId?: string }>();
+  const { editId, groupKey } = useLocalSearchParams<{
+    editId?: string;
+    groupKey?: string;
+  }>();
   const {
     customers,
     girviEntries,
@@ -85,20 +93,44 @@ export default function AddOrEditGirviScreen() {
   );
   const isEditing = Boolean(editId && existing);
 
-  const [customerName, setCustomerName] = useState(existing?.customerName ?? '');
+  const girviPortfolios = useMemo(
+    () => groupGirviIntoPortfolios(girviEntries),
+    [girviEntries]
+  );
+  const prefillPortfolio = useMemo(() => {
+    if (isEditing || !groupKey) return null;
+    const decoded = decodeURIComponent(groupKey);
+    return girviPortfolios.find((p) => p.groupKey === decoded) ?? null;
+  }, [isEditing, groupKey, girviPortfolios]);
+
+  const [customerGroupKey, setCustomerGroupKey] = useState<string | undefined>(
+    existing?.customerGroupKey ?? prefillPortfolio?.groupKey
+  );
+  const [customerName, setCustomerName] = useState(
+    existing?.customerName ?? prefillPortfolio?.customerName ?? ''
+  );
   const [relations, setRelations] = useState<CustomerRelation[]>(() => {
-    if (!existing) return [{ type: 'S/O', name: '' }];
-    const list = getAllCustomerRelations(existing);
+    const source = existing ?? prefillPortfolio;
+    if (!source) return [{ type: 'S/O', name: '' }];
+    const list = getAllCustomerRelations(source);
     return list.length > 0 ? list : [{ type: 'S/O', name: '' }];
   });
-  const [village, setVillage] = useState(existing?.village ?? '');
-  const [paraMohalla, setParaMohalla] = useState(existing?.paraMohalla ?? '');
-  const [landmark, setLandmark] = useState(existing?.landmark ?? '');
-  const [phone, setPhone] = useState(existing?.phone ?? '');
-  const [alternatePhones, setAlternatePhones] = useState<string[]>(
-    existing?.alternatePhones ?? []
+  const [village, setVillage] = useState(
+    existing?.village ?? prefillPortfolio?.village ?? ''
   );
-  const [aadhaarNo, setAadhaarNo] = useState(existing?.aadhaarNo ?? '');
+  const [paraMohalla, setParaMohalla] = useState(
+    existing?.paraMohalla ?? prefillPortfolio?.paraMohalla ?? ''
+  );
+  const [landmark, setLandmark] = useState(
+    existing?.landmark ?? prefillPortfolio?.landmark ?? ''
+  );
+  const [phone, setPhone] = useState(existing?.phone ?? prefillPortfolio?.phone ?? '');
+  const [alternatePhones, setAlternatePhones] = useState<string[]>(
+    existing?.alternatePhones ?? prefillPortfolio?.alternatePhones ?? []
+  );
+  const [aadhaarNo, setAadhaarNo] = useState(
+    existing?.aadhaarNo ?? prefillPortfolio?.aadhaarNo ?? ''
+  );
 
   const [packetNo, setPacketNo] = useState(existing?.packetNo ?? '');
   const [itemRows, setItemRows] = useState<GirviItemDraft[]>(() => {
@@ -169,14 +201,36 @@ export default function AddOrEditGirviScreen() {
     itemRows.reduce((sum, r) => sum + parsePositiveNumber(r.weightText), 0)
   );
 
-  const matchingSuggestions = useMemo(() => {
-    if (isEditing) return [];
+  const matchingGirviSuggestions = useMemo(() => {
+    if (isEditing || prefillPortfolio) return [];
     const q = customerName.trim().toLowerCase();
     if (q.length < 2) return [];
-    return customers.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 4);
-  }, [customers, customerName, isEditing]);
+    return girviPortfolios
+      .filter((p) => p.customerName.toLowerCase().includes(q))
+      .slice(0, 3);
+  }, [girviPortfolios, customerName, isEditing, prefillPortfolio]);
+
+  const matchingSuggestions = useMemo(() => {
+    if (isEditing || prefillPortfolio) return [];
+    const q = customerName.trim().toLowerCase();
+    if (q.length < 2) return [];
+    return customers.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 3);
+  }, [customers, customerName, isEditing, prefillPortfolio]);
+
+  const applyExistingPortfolio = (p: GirviCustomerPortfolio) => {
+    setCustomerGroupKey(p.groupKey);
+    setCustomerName(p.customerName);
+    setRelations(p.relations.length > 0 ? p.relations : [{ type: 'S/O', name: '' }]);
+    setVillage(p.village);
+    setParaMohalla(p.paraMohalla || '');
+    setLandmark(p.landmark || '');
+    setPhone(p.phone);
+    setAlternatePhones(p.alternatePhones ?? []);
+    setAadhaarNo(p.aadhaarNo || '');
+  };
 
   const applyExistingCustomer = (c: Customer) => {
+    setCustomerGroupKey(undefined);
     setCustomerName(c.name);
     const rels = getAllCustomerRelations(c);
     setRelations(rels.length > 0 ? rels : [{ type: 'S/O', name: '' }]);
@@ -274,6 +328,7 @@ export default function AddOrEditGirviScreen() {
     setSaving(true);
     try {
       const payload = {
+        customerGroupKey,
         customerName: customerName.trim(),
         relationType: primaryRel?.type ?? relations[0]?.type ?? 'S/O',
         fatherName: primaryRel?.name ?? '',
@@ -341,20 +396,40 @@ export default function AddOrEditGirviScreen() {
             style={styles.input}
           />
 
-          {matchingSuggestions.length > 0 && (
+          {(matchingGirviSuggestions.length > 0 || matchingSuggestions.length > 0) && (
             <View style={styles.suggestBox}>
-              <Text style={styles.suggestTitle}>Existing Khata se auto-fill karein:</Text>
-              {matchingSuggestions.map((c) => (
-                <Pressable
-                  key={c.id}
-                  onPress={() => applyExistingCustomer(c)}
-                  style={styles.suggestRow}>
-                  <Text style={styles.suggestName}>
-                    {c.name} • {c.village || '-'}
-                  </Text>
-                  <Text style={styles.suggestAction}>Use</Text>
-                </Pressable>
-              ))}
+              {matchingGirviSuggestions.length > 0 && (
+                <>
+                  <Text style={styles.suggestTitle}>Purane Girvi grahak se auto-fill karein:</Text>
+                  {matchingGirviSuggestions.map((p) => (
+                    <Pressable
+                      key={p.groupKey}
+                      onPress={() => applyExistingPortfolio(p)}
+                      style={styles.suggestRow}>
+                      <Text style={styles.suggestName}>
+                        {p.customerName} • {p.village || '-'} ({p.entries.length} Girvi)
+                      </Text>
+                      <Text style={styles.suggestAction}>Use</Text>
+                    </Pressable>
+                  ))}
+                </>
+              )}
+              {matchingSuggestions.length > 0 && (
+                <>
+                  <Text style={styles.suggestTitle}>Existing Khata se auto-fill karein:</Text>
+                  {matchingSuggestions.map((c) => (
+                    <Pressable
+                      key={c.id}
+                      onPress={() => applyExistingCustomer(c)}
+                      style={styles.suggestRow}>
+                      <Text style={styles.suggestName}>
+                        {c.name} • {c.village || '-'}
+                      </Text>
+                      <Text style={styles.suggestAction}>Use</Text>
+                    </Pressable>
+                  ))}
+                </>
+              )}
             </View>
           )}
 
@@ -559,9 +634,9 @@ export default function AddOrEditGirviScreen() {
           </Pressable>
         </View>
 
-        {/* Principal & Simple Interest Rate */}
+        {/* Principal & Compound Interest Rate */}
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>3. Paisa aur Byaj Dar (Simple Interest)</Text>
+          <Text style={styles.sectionTitle}>3. Paisa aur Byaj Dar (1 Saal baad Compound)</Text>
 
           <DateField
             label="Girvi Date (Kis din paisa diya)"
@@ -634,7 +709,7 @@ export default function AddOrEditGirviScreen() {
           )}
 
           <Text style={styles.infoNote}>
-            Byaj Rule: Usi din ya 1 din mein bhi chhudane par minimum 1 poore mahine ka byaj lagega; 1 din late hone par agle poore mahine ka byaj judega (e.g., 1 mahina 1 din = 2 mahine).
+            Byaj Rule (Calendar): Minimum 1 poore mahine ka byaj lagega; 1 din late hone par agle poore mahine ka byaj judega (e.g., 1 mahina 1 din = 2 mahine). Har 12 calendar mahine baad Mool + Byaj naya Mool ban jayega (Annual Compound).
           </Text>
         </View>
 

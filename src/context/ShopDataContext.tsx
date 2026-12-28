@@ -1558,6 +1558,7 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         const isReleased = input.status === 'RELEASED' && Boolean(input.releaseDate);
         const entry: GirviEntry = {
           id,
+          customerGroupKey: input.customerGroupKey?.trim() || undefined,
           customerName: input.customerName.trim(),
           relationType:
             relations[0]?.type ??
@@ -1618,6 +1619,9 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
                   );
                   return {
                     ...g,
+                    ...(input.customerGroupKey?.trim()
+                      ? { customerGroupKey: input.customerGroupKey.trim() }
+                      : {}),
                     customerName: input.customerName.trim(),
                     relationType:
                       relations[0]?.type ??

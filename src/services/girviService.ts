@@ -34,6 +34,7 @@ import {
 import { roundMoney } from '@/utils/ledger';
 
 export interface GirviInput {
+  customerGroupKey?: string;
   customerName: string;
   relationType?: RelationType;
   fatherName: string;
@@ -132,6 +133,7 @@ function mapGirviDoc(id: string, data: Record<string, unknown>): GirviEntry {
 
   return {
     id,
+    customerGroupKey: data.customerGroupKey ? String(data.customerGroupKey).trim() : undefined,
     customerName: String(data.customerName ?? ''),
     relationType:
       relations[0]?.type ??
@@ -257,6 +259,9 @@ export async function createGirviEntry(uid: string, input: GirviInput): Promise<
 
   await commitFast(
     setDoc(newRef, {
+      ...(input.customerGroupKey?.trim()
+        ? { customerGroupKey: input.customerGroupKey.trim().slice(0, 180) }
+        : {}),
       customerName: input.customerName.trim(),
       relationType,
       fatherName,
@@ -348,6 +353,9 @@ export async function updateGirviEntry(
   ).slice(0, 200);
   const totalWeight = normalizedItems.reduce((sum, it) => sum + (it.weightGrams ?? 0), 0);
   const updateData: Record<string, unknown> = {
+    ...(input.customerGroupKey?.trim()
+      ? { customerGroupKey: input.customerGroupKey.trim().slice(0, 180) }
+      : {}),
     customerName: input.customerName.trim(),
     relationType,
     fatherName,

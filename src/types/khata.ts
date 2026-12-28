@@ -64,7 +64,7 @@ Aapka *Girvi Khata Vivaran*:
 • Saman: {items}
 • Girvi Date: {girviDate} ({duration} → {billingMonths})
 • Mool (Principal): {principal}
-• Byaj Dar: {rate}% prati mahina (Simple • Full Month)
+• Byaj Dar: {rate}% prati mahina (1 Saal baad Compound)
 • Ab tak ka Byaj: {interest}
 • *Kul Chhudwane ki Rashi: {totalPayable}*
 
@@ -225,6 +225,7 @@ export interface GirviLineItem {
 
 export interface GirviEntry {
   id: string;
+  customerGroupKey?: string; // Links multiple Girvi entries belonging to the same person
   customerName: string;
   relationType?: RelationType;
   fatherName: string;
@@ -242,7 +243,7 @@ export interface GirviEntry {
   purity?: string;
   weightGrams: number | null; // Total combined weight across items (g)
   principalAmount: number;
-  interestRateMonthly: number; // % per month (simple interest)
+  interestRateMonthly: number; // % per month (Simple in Year 1; annual compound every 12 calendar months)
   girviDate: number; // epoch ms
   commitmentDate?: number | null;
   commitmentNote?: string;

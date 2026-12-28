@@ -20,7 +20,11 @@ import {
   maskAadhaar,
 } from '@/utils/format';
 import { resolveCustomerCategory } from '@/utils/category';
-import { calculateGirviInterest, getGirviLineItems } from '@/utils/girvi';
+import {
+  calculateGirviInterest,
+  getGirviLineItems,
+  GirviCustomerPortfolio,
+} from '@/utils/girvi';
 import {
   buildUnifiedJamaTimeline,
   computeCustomerTotalsFromLedger,
@@ -1213,7 +1217,7 @@ export async function generateAndShareGirviPdf(
           </tfoot>
         </table>
 
-        <h3>Byaj / Interest Vivaran (Simple • Full Month Rule)</h3>
+        <h3>Byaj / Interest Vivaran (${calc.isCompounded ? 'Annual Compound after 12 Months' : 'Calendar Full Month • Simple'})</h3>
         <table>
           <thead>
             <tr>
@@ -1239,10 +1243,42 @@ export async function generateAndShareGirviPdf(
           </tbody>
         </table>
 
+        ${
+          calc.isCompounded
+            ? `<h3>Salana Compound Breakdown (Har 12 Mahine Baad)</h3>
+               <table>
+                 <thead>
+                   <tr>
+                     <th>Saal (Year)</th>
+                     <th class="num">Months</th>
+                     <th class="num">Mool Basis</th>
+                     <th class="num">Byaj</th>
+                     <th class="num">Closing Total</th>
+                   </tr>
+                 </thead>
+                 <tbody>
+                   ${calc.yearlyBreakdown
+                     .map(
+                       (y) => `
+                         <tr>
+                           <td><strong>Year ${y.year}</strong>${y.isCompounded ? ' <span class="badge badge-active">Compound</span>' : ''}</td>
+                           <td class="num">${y.monthsCharged}m</td>
+                           <td class="num">${formatINR(y.startPrincipal)}</td>
+                           <td class="num gold">+${formatINR(y.interestAmount)}</td>
+                           <td class="num"><strong>${formatINR(y.endAmount)}</strong></td>
+                         </tr>
+                       `
+                     )
+                     .join('')}
+                 </tbody>
+               </table>`
+            : ''
+        }
+
         <div class="final-box">
-          <div class="final-row"><span>Mool Rashi (Total Principal)</span><strong>${formatINR(entry.principalAmount)}</strong></div>
-          <div class="final-row"><span>Byaj Dar (Simple • Full Month)</span><strong>${entry.interestRateMonthly}% prati mahina</strong></div>
-          <div class="final-row"><span>${isReleased ? 'Byaj Jama' : 'Ab tak ka Byaj'} (${escapeHtml(calc.billingLabel)})</span><strong class="gold">+${formatINR(interestVal)}</strong></div>
+          <div class="final-row"><span>Mool Rashi (Original Principal)</span><strong>${formatINR(entry.principalAmount)}</strong></div>
+          <div class="final-row"><span>Byaj Dar (1 Saal baad Compound)</span><strong>${entry.interestRateMonthly}% prati mahina</strong></div>
+          <div class="final-row"><span>${isReleased ? 'Byaj Jama' : 'Ab tak ka Byaj'} (${escapeHtml(calc.billingLabel)} • ${escapeHtml(calc.interestTypeLabel)})</span><strong class="gold">+${formatINR(interestVal)}</strong></div>
           ${
             Math.abs(settlementDiff) > 0.5
               ? `<div class="final-row"><span>${settlementDiff < 0 ? 'Chhoot / Adjustment' : 'Extra / Adjustment'}</span><strong class="${settlementDiff < 0 ? 'green' : ''}">${settlementDiff < 0 ? '-' : '+'}${formatINR(Math.abs(settlementDiff))}</strong></div>`
@@ -1269,6 +1305,281 @@ export async function generateAndShareGirviPdf(
         </div>
 
         ${entry.notes ? `<div style="margin-top:12px;font-size:11.5px;color:#4D6169;"><strong>Note:</strong> ${escapeHtml(entry.notes)}</div>` : ''}
+
+        <div class="footer">
+          ${escapeHtml(shopProfile.shopName)} • Dhanyawad! Phir Padharein.
+        </div>
+      </body>
+    </html>
+  `;
+
+  await exportHtmlAsPdf(html, filename);
+}
+
+export async function generateAndShareGirviPortfolioPdf(
+  portfolio: GirviCustomerPortfolio,
+  shopProfile: ShopProfile,
+  asOfDateMs = Date.now()
+): Promise<void> {
+  const activeRows = portfolio.activeEntries.map((entry, idx) => {
+    const calc = calculateGirviInterest(
+      entry.principalAmount,
+      entry.interestRateMonthly,
+      entry.girviDate,
+      asOfDateMs
+    );
+    const items = getGirviLineItems(entry);
+    const itemsHtml = items
+      .map((it) => {
+        const tags = [it.metal, it.purity || '', it.weightGrams ? `${it.weightGrams}g` : '']
+          .filter(Boolean)
+          .join(' ');
+        return `${escapeHtml(it.name)}${tags ? ` (${escapeHtml(tags)})` : ''}`;
+      })
+      .join(', ');
+    const breakdownHtml = calc.isCompounded
+      ? `<div class="sub" style="color:#A6771A;">${calc.yearlyBreakdown
+          .map(
+            (y) =>
+              `Yr ${y.year} (${y.monthsCharged}m): ${formatINR(y.startPrincipal)} + ${formatINR(y.interestAmount)} = ${formatINR(y.endAmount)}`
+          )
+          .join(' • ')}</div>`
+      : '';
+    return {
+      html: `
+        <tr>
+          <td>${idx + 1}</td>
+          <td>
+            <strong>${itemsHtml}</strong>
+            <div class="sub">Date: ${escapeHtml(formatDateDDMMMYYYY(entry.girviDate))} • Rate: ${entry.interestRateMonthly}%/mo</div>
+            ${breakdownHtml}
+          </td>
+          <td>
+            <strong>${escapeHtml(calc.durationLabel)}</strong>
+            <div class="sub">${escapeHtml(calc.billingLabel)} • ${escapeHtml(calc.interestTypeLabel)}</div>
+          </td>
+          <td class="num">${formatINR(entry.principalAmount)}</td>
+          <td class="num gold">+${formatINR(calc.interestAmount)}</td>
+          <td class="num red"><strong>${formatINR(calc.totalPayable)}</strong></td>
+        </tr>
+      `,
+      principal: entry.principalAmount,
+      interest: calc.interestAmount,
+      total: calc.totalPayable,
+    };
+  });
+
+  const activePrincipal = activeRows.reduce((s, r) => s + r.principal, 0);
+  const activeInterest = activeRows.reduce((s, r) => s + r.interest, 0);
+  const activeTotal = activeRows.reduce((s, r) => s + r.total, 0);
+
+  const releasedRowsHtml = portfolio.releasedEntries
+    .map((entry, idx) => {
+      const calc = calculateGirviInterest(
+        entry.principalAmount,
+        entry.interestRateMonthly,
+        entry.girviDate,
+        entry.releaseDate || asOfDateMs
+      );
+      const interestVal = entry.releaseInterestAmount ?? calc.interestAmount;
+      const totalVal = entry.releaseTotalPaid ?? calc.totalPayable;
+      const itemsText = getGirviLineItems(entry)
+        .map((it) => escapeHtml(it.name))
+        .join(', ');
+      return `
+        <tr>
+          <td>${idx + 1}</td>
+          <td>
+            <strong>${itemsText}</strong>
+            <div class="sub">${escapeHtml(formatDateDDMMMYYYY(entry.girviDate))} → ${
+              entry.releaseDate ? escapeHtml(formatDateDDMMMYYYY(entry.releaseDate)) : '-'
+            }${entry.releaseMode ? ` • ${escapeHtml(entry.releaseMode)}` : ''}</div>
+          </td>
+          <td class="num">${formatINR(entry.principalAmount)}</td>
+          <td class="num gold">+${formatINR(interestVal)}</td>
+          <td class="num green"><strong>${formatINR(totalVal)}</strong></td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  const phones = getAllPhones({
+    phone: portfolio.phone,
+    alternatePhones: portfolio.alternatePhones,
+  });
+  const safeName = portfolio.customerName.replace(/[^a-zA-Z0-9]/g, '_');
+  const filename = `${safeName}_Combined_Girvi_Slip.pdf`;
+  const hasActiveDue = activeTotal > 0;
+
+  const html = `
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <meta charset="utf-8" />
+        <title>${escapeHtml(filename.replace(/\.pdf$/i, ''))}</title>
+        <style>
+          @page { size: A4; margin: 14mm; }
+          * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+          body { font-family: Helvetica, Arial, sans-serif; color: #182328; padding: 14px; background: #FFFFFF; margin: 0; }
+          .header { border-bottom: 3px solid #477785; padding-bottom: 14px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: flex-end; }
+          .brand { color: #477785; font-size: 23px; font-weight: 800; margin: 0; }
+          .tagline { color: #A6771A; font-size: 11px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; margin-top: 4px; }
+          .shop-meta { font-size: 11px; color: #4D6169; text-align: right; line-height: 1.5; }
+          .customer-box { background: #F4F7F8; border: 1px solid #D4DFE3; border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; display: flex; justify-content: space-between; gap: 12px; }
+          .customer-name { font-size: 17px; font-weight: 800; color: #182328; margin: 0 0 3px 0; }
+          .customer-sub { font-size: 11.5px; color: #4D6169; margin: 2px 0; }
+          .bill-meta { text-align: right; font-size: 11.5px; color: #182328; white-space: nowrap; line-height: 1.55; }
+          .kpi-grid { display: flex; gap: 12px; margin-bottom: 16px; }
+          .kpi { flex: 1; border: 1px solid #D4DFE3; border-radius: 8px; padding: 10px 12px; background: #FFFFFF; }
+          .kpi-label { font-size: 10px; text-transform: uppercase; color: #4D6169; font-weight: 700; }
+          .kpi-val { font-size: 17px; font-weight: 800; margin-top: 4px; }
+          h3 { color: #477785; font-size: 13.5px; margin: 16px 0 8px 0; border-left: 4px solid #D9A438; padding-left: 8px; }
+          table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+          th { background: #477785; color: #FFFFFF; text-align: left; padding: 8px 6px; font-size: 10.5px; }
+          td { border-bottom: 1px solid #E4ECEF; padding: 8px 6px; vertical-align: top; }
+          tfoot td { background: #F4F7F8; font-weight: 800; border-top: 2px solid #D4DFE3; }
+          .num { text-align: right; white-space: nowrap; }
+          .sub { font-size: 10px; color: #4D6169; margin-top: 2px; }
+          .empty { text-align: center; color: #7B8D94; padding: 12px; }
+          .red { color: #C62828; }
+          .green { color: #1B7F4C; }
+          .gold { color: #A6771A; }
+          .final-box { margin-top: 18px; border: 1.5px solid #D9A438; border-radius: 10px; background: #F4F7F8; padding: 14px 16px; page-break-inside: avoid; }
+          .final-row { display: flex; justify-content: space-between; font-size: 12.5px; padding: 4px 0; color: #182328; }
+          .final-divider { border-top: 1.5px dashed #D9A438; margin: 8px 0; }
+          .final-net-row { display: flex; justify-content: space-between; align-items: center; padding-top: 2px; gap: 10px; }
+          .final-net-label { font-size: 15px; font-weight: 800; color: #477785; }
+          .final-net-val { font-size: 21px; font-weight: 800; white-space: nowrap; }
+          .status-pill { display: inline-block; font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; margin-left: 8px; vertical-align: middle; }
+          .status-paid { background: #EAF6EF; color: #1B7F4C; border: 1px solid #B8E0C9; }
+          .status-due { background: #FDECEC; color: #C62828; border: 1px solid #F5C2C2; }
+          .footer { margin-top: 22px; border-top: 1px dashed #D9A438; padding-top: 10px; font-size: 11px; color: #4D6169; text-align: center; }
+        </style>
+      </head>
+      <body>
+        <div class="header">
+          <div>
+            <h1 class="brand">${escapeHtml(shopProfile.shopName)}</h1>
+            <div class="tagline">Combined Girvi Receipt • Portfolio Summary</div>
+          </div>
+          <div class="shop-meta">
+            ${shopProfile.shopPhone ? `<div>Ph: +91 ${escapeHtml(shopProfile.shopPhone)}</div>` : ''}
+            ${shopProfile.shopAddress ? `<div>${escapeHtml(shopProfile.shopAddress)}</div>` : ''}
+            <div>Printed: ${escapeHtml(formatDateDDMMMYYYY(asOfDateMs))}</div>
+          </div>
+        </div>
+
+        <div class="customer-box">
+          <div>
+            <div class="customer-name">${escapeHtml(portfolio.customerName)}</div>
+            <div class="customer-sub">
+              ${escapeHtml(formatCustomerRelation(portfolio))} • Gaon: <strong>${escapeHtml(portfolio.village || '-')}</strong>${
+                portfolio.paraMohalla ? ` • ${escapeHtml(portfolio.paraMohalla)}` : ''
+              }
+            </div>
+            ${
+              portfolio.landmark
+                ? `<div class="customer-sub">Ghar ke paas: <strong>${escapeHtml(portfolio.landmark)}</strong></div>`
+                : ''
+            }
+            ${
+              phones.length > 0
+                ? `<div class="customer-sub">Mob: ${phones.map((p) => `+91 ${escapeHtml(p)}`).join(', ')}</div>`
+                : ''
+            }
+          </div>
+          <div class="bill-meta">
+            <div><strong>Active Girvi:</strong> ${portfolio.activeEntries.length}</div>
+            <div><strong>Released:</strong> ${portfolio.releasedEntries.length}</div>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="kpi-label">Kul Active Mool</div>
+            <div class="kpi-val">${formatINR(activePrincipal)}</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Kul Live Byaj</div>
+            <div class="kpi-val gold">+${formatINR(activeInterest)}</div>
+          </div>
+          <div class="kpi" style="background:${hasActiveDue ? '#FDECEC' : '#EAF6EF'}; border-color:${hasActiveDue ? '#F5C2C2' : '#B8E0C9'};">
+            <div class="kpi-label">Kul Chhudwana (Active)</div>
+            <div class="kpi-val ${hasActiveDue ? 'red' : 'green'}">${formatINR(activeTotal)}</div>
+          </div>
+        </div>
+
+        <h3>Active Girvi Entries (${activeRows.length})</h3>
+        <table>
+          <thead>
+            <tr>
+              <th style="width:28px;">#</th>
+              <th>Saman &amp; Girvi Date</th>
+              <th>Duration / Rule</th>
+              <th class="num">Mool</th>
+              <th class="num">Byaj</th>
+              <th class="num">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${
+              activeRows.length > 0
+                ? activeRows.map((r) => r.html).join('')
+                : `<tr><td colspan="6" class="empty">Koi active girvi nahi hai.</td></tr>`
+            }
+          </tbody>
+          ${
+            activeRows.length > 0
+              ? `<tfoot>
+                   <tr>
+                     <td colspan="3">Total (${activeRows.length} Active)</td>
+                     <td class="num">${formatINR(activePrincipal)}</td>
+                     <td class="num gold">+${formatINR(activeInterest)}</td>
+                     <td class="num red">${formatINR(activeTotal)}</td>
+                   </tr>
+                 </tfoot>`
+              : ''
+          }
+        </table>
+
+        ${
+          portfolio.releasedEntries.length > 0
+            ? `<h3>Released Girvi History (${portfolio.releasedEntries.length})</h3>
+               <table>
+                 <thead>
+                   <tr>
+                     <th style="width:28px;">#</th>
+                     <th>Saman &amp; Dates</th>
+                     <th class="num">Mool</th>
+                     <th class="num">Byaj Paid</th>
+                     <th class="num">Total Paid</th>
+                   </tr>
+                 </thead>
+                 <tbody>${releasedRowsHtml}</tbody>
+                 <tfoot>
+                   <tr>
+                     <td colspan="4">Total Released Paid (${portfolio.releasedEntries.length})</td>
+                     <td class="num green">${formatINR(portfolio.totalReleasedPaid)}</td>
+                   </tr>
+                 </tfoot>
+               </table>`
+            : ''
+        }
+
+        <div class="final-box">
+          <div class="final-row"><span>Total Active Mool (Principal)</span><strong>${formatINR(activePrincipal)}</strong></div>
+          <div class="final-row"><span>Total Live Byaj (Calendar • 1 Saal baad Compound)</span><strong class="gold">+${formatINR(activeInterest)}</strong></div>
+          <div class="final-divider"></div>
+          <div class="final-net-row">
+            <div>
+              <span class="final-net-label">Kul Chhudwane ki Rashi</span>
+              <span class="status-pill ${hasActiveDue ? 'status-due' : 'status-paid'}">
+                ${hasActiveDue ? 'SHESH BAAKI' : 'ALL RELEASED'}
+              </span>
+            </div>
+            <span class="final-net-val ${hasActiveDue ? 'red' : 'green'}">${formatINR(activeTotal)}</span>
+          </div>
+        </div>
 
         <div class="footer">
           ${escapeHtml(shopProfile.shopName)} • Dhanyawad! Phir Padharein.

@@ -30,7 +30,11 @@ import {
   maskAadhaar,
   parsePositiveNumber,
 } from '@/utils/format';
-import { calculateGirviInterest, getGirviLineItems } from '@/utils/girvi';
+import {
+  calculateGirviInterest,
+  getGirviGroupKey,
+  getGirviLineItems,
+} from '@/utils/girvi';
 
 const RELEASE_MODES: PaymentMode[] = ['Cash', 'UPI', 'Bank Transfer'];
 
@@ -301,6 +305,18 @@ export default function GirviDetailScreen() {
                   />
                 </Pressable>
               ) : null}
+              <Pressable
+                onPress={() =>
+                  router.push({
+                    pathname: '/girvi/customer/[key]',
+                    params: { key: encodeURIComponent(getGirviGroupKey(entry)) },
+                  })
+                }
+                style={styles.portfolioLink}
+                hitSlop={6}>
+                <Ionicons name="folder-open-outline" size={13} color={Palette.maroon} />
+                <Text style={styles.portfolioLinkText}>All Girvi Portfolio</Text>
+              </Pressable>
             </View>
             <View style={styles.contactBtns}>
               <Pressable onPress={() => handleCall()} style={styles.iconCircle}>
@@ -341,18 +357,33 @@ export default function GirviDetailScreen() {
           ) : null}
         </View>
 
-        {/* Simple Interest Calculation Card */}
+        {/* Interest Calculation Card */}
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>
-            {isReleased ? 'Final Settlement (Paid Full)' : 'Live Simple Interest Hisab'}
-          </Text>
+          <View style={styles.sectionTitleRow}>
+            <Text style={styles.sectionTitle}>
+              {isReleased ? 'Final Settlement (Paid Full)' : 'Live Byaj Hisab'}
+            </Text>
+            <View
+              style={[
+                styles.rulePill,
+                calc.isCompounded ? styles.ruleCompound : styles.ruleSimple,
+              ]}>
+              <Text
+                style={[
+                  styles.rulePillText,
+                  { color: calc.isCompounded ? Palette.goldDark : Palette.maroon },
+                ]}>
+                {calc.isCompounded ? 'Annual Compound' : 'Simple (≤ 12m)'}
+              </Text>
+            </View>
+          </View>
 
           <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Mool Rashi (Principal)</Text>
+            <Text style={styles.infoLabel}>Original Mool (Principal)</Text>
             <Text style={styles.infoVal}>{formatINR(entry.principalAmount)}</Text>
           </View>
           <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Byaj Dar (Simple Interest)</Text>
+            <Text style={styles.infoLabel}>Byaj Dar (1 Saal baad Compound)</Text>
             <Text style={styles.infoVal}>{entry.interestRateMonthly}% prati mahina</Text>
           </View>
           <View style={styles.infoRow}>
@@ -366,7 +397,7 @@ export default function GirviDetailScreen() {
             </View>
           ) : null}
           <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Samay (Full Month Rule)</Text>
+            <Text style={styles.infoLabel}>Samay (Calendar Month Rule)</Text>
             <Text style={styles.infoVal}>
               {calc.durationLabel} → {calc.billingLabel}
             </Text>
@@ -381,8 +412,33 @@ export default function GirviDetailScreen() {
           </View>
           {!isReleased && (
             <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>Monthly Byaj</Text>
-              <Text style={styles.infoVal}>{formatINR(calc.monthlyInterest)} / mo</Text>
+              <Text style={styles.infoLabel}>
+                {calc.isCompounded ? 'Current Monthly Byaj' : 'Monthly Byaj'}
+              </Text>
+              <Text style={styles.infoVal}>
+                {formatINR(calc.currentMonthlyInterest)} / mo
+              </Text>
+            </View>
+          )}
+
+          {calc.isCompounded && (
+            <View style={styles.breakdownBox}>
+              <Text style={styles.breakdownTitle}>
+                Salana Compound Breakdown (Har 12 Mahine Baad)
+              </Text>
+              {calc.yearlyBreakdown.map((yr) => (
+                <View key={yr.year} style={styles.breakdownRow}>
+                  <Text style={styles.breakdownLabel}>
+                    Year {yr.year} ({yr.monthsCharged}m{yr.isCompounded ? ' • Comp.' : ''})
+                  </Text>
+                  <Text style={styles.breakdownVal}>
+                    {formatINR(yr.startPrincipal)} + {formatINR(yr.interestAmount)} ={' '}
+                    <Text style={{ fontWeight: '800', color: Palette.maroon }}>
+                      {formatINR(yr.endAmount)}
+                    </Text>
+                  </Text>
+                </View>
+              ))}
             </View>
           )}
 
@@ -1078,5 +1134,77 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '700',
     color: Palette.textSecondary,
+  },
+  portfolioLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 8,
+    alignSelf: 'flex-start',
+    backgroundColor: Palette.maroonTint,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+  },
+  portfolioLinkText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: Palette.maroon,
+  },
+  sectionTitleRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: Spacing.sm,
+  },
+  rulePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  ruleCompound: {
+    backgroundColor: Palette.goldTint,
+    borderColor: Palette.gold,
+  },
+  ruleSimple: {
+    backgroundColor: Palette.maroonTint,
+    borderColor: Palette.ivoryBorder,
+  },
+  rulePillText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  breakdownBox: {
+    marginTop: Spacing.sm,
+    backgroundColor: Palette.goldTint,
+    borderWidth: 1,
+    borderColor: Palette.goldLight,
+    borderRadius: Radii.md,
+    padding: Spacing.sm,
+    gap: 4,
+  },
+  breakdownTitle: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: Palette.maroon,
+    marginBottom: 2,
+  },
+  breakdownRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  breakdownLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.textSecondary,
+  },
+  breakdownVal: {
+    fontSize: 11.5,
+    color: Palette.textPrimary,
+    fontWeight: '600',
   },
 });

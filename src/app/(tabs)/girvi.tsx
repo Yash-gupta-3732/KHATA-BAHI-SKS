@@ -13,8 +13,7 @@ import {
 
 import { Palette, Radii, Shadows, Spacing, Typography } from '@/constants/theme';
 import { useShopData } from '@/context/ShopDataContext';
-import { GirviEntry, GirviMetal } from '@/types/khata';
-import { showAlert } from '@/utils/dialogs';
+import { GirviMetal } from '@/types/khata';
 import {
   formatCustomerRelation,
   formatDateDDMMMYYYY,
@@ -23,7 +22,10 @@ import {
   getAllPhones,
   getCommitmentStatus,
 } from '@/utils/format';
-import { calculateGirviInterest, getGirviLineItems } from '@/utils/girvi';
+import {
+  GirviCustomerPortfolio,
+  groupGirviIntoPortfolios,
+} from '@/utils/girvi';
 
 type StatusTab = 'ACTIVE' | 'RELEASED' | 'ALL' | 'COPY_PENDING';
 
@@ -32,9 +34,6 @@ export default function GirviScreen() {
   const {
     girviEntries,
     girviSummary,
-    toggleGirviHardCopy,
-    sendGirviWhatsAppReminder,
-    sendGirviSmsReminder,
   } = useShopData();
 
   const [search, setSearch] = useState('');
@@ -55,9 +54,9 @@ export default function GirviScreen() {
       .map(String);
   }, [girviEntries, anchorNowMs]);
 
-  const filteredEntries = useMemo(() => {
+  const filteredPortfolios = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return girviEntries.filter((g) => {
+    const matchedEntries = girviEntries.filter((g) => {
       if (statusTab === 'ACTIVE' && g.status !== 'ACTIVE') return false;
       if (statusTab === 'RELEASED' && g.status !== 'RELEASED') return false;
       if (statusTab === 'COPY_PENDING' && g.hardCopyAdded) return false;
@@ -76,98 +75,84 @@ export default function GirviScreen() {
       }
       return true;
     });
-  }, [girviEntries, search, statusTab, metalFilter, yearFilter]);
+    return groupGirviIntoPortfolios(matchedEntries, anchorNowMs);
+  }, [girviEntries, search, statusTab, metalFilter, yearFilter, anchorNowMs]);
 
-  const handleToggleCopy = async (entry: GirviEntry) => {
-    try {
-      await toggleGirviHardCopy(entry.id, !entry.hardCopyAdded);
-    } catch (err) {
-      showAlert('Error', err instanceof Error ? err.message : 'Update failed');
-    }
-  };
-
-  const renderCard = ({ item }: { item: GirviEntry }) => {
-    const isReleased = item.status === 'RELEASED';
-    const calc = calculateGirviInterest(
-      item.principalAmount,
-      item.interestRateMonthly,
-      item.girviDate,
-      isReleased && item.releaseDate ? item.releaseDate : anchorNowMs
-    );
-    const interestDisplay = isReleased
-      ? item.releaseInterestAmount ?? calc.interestAmount
-      : calc.interestAmount;
-    const totalDisplay = isReleased
-      ? item.releaseTotalPaid ?? calc.totalPayable
-      : calc.totalPayable;
-    const commitment = isReleased
-      ? null
-      : getCommitmentStatus(item.commitmentDate, item.principalAmount);
-    const hasPhone = getAllPhones(item).some((p) => p.length === 10);
+  const renderCard = ({ item: p }: { item: GirviCustomerPortfolio }) => {
+    const hasActive = p.activeEntries.length > 0;
+    const commitment =
+      hasActive && p.earliestCommitmentDate
+        ? getCommitmentStatus(p.earliestCommitmentDate, p.totalActivePayable)
+        : null;
+    const itemPreview = p.entries
+      .slice(0, 2)
+      .map((e) => e.itemName)
+      .join(', ');
+    const moreCount = Math.max(0, p.entries.length - 2);
+    const totalDisplay = hasActive ? p.totalActivePayable : p.totalReleasedPaid;
 
     return (
       <Pressable
-        onPress={() => router.push({ pathname: '/girvi/[id]', params: { id: item.id } })}
+        onPress={() =>
+          router.push({
+            pathname: '/girvi/customer/[key]',
+            params: { key: encodeURIComponent(p.groupKey) },
+          })
+        }
         style={({ pressed }) => [styles.card, pressed && { opacity: 0.93 }]}>
         <View style={styles.cardTop}>
           <View style={{ flex: 1 }}>
             <View style={styles.nameRow}>
               <Text style={styles.name} numberOfLines={1}>
-                {item.customerName}
+                {p.customerName}
               </Text>
-              {item.packetNo ? (
-                <View style={styles.packetBadge}>
-                  <Text style={styles.packetText}>{item.packetNo}</Text>
-                </View>
-              ) : null}
+              <View style={styles.packetBadge}>
+                <Text style={styles.packetText}>
+                  {hasActive
+                    ? `${p.activeEntries.length} Active`
+                    : `${p.releasedEntries.length} Released`}
+                </Text>
+              </View>
             </View>
-            {item.fatherName ? (
+            {p.fatherName ? (
               <Text style={styles.subText} numberOfLines={1}>
-                {formatCustomerRelation(item)}
+                {formatCustomerRelation(p)}
               </Text>
             ) : null}
 
             <View style={styles.badgeWrap}>
-              {item.village ? (
+              {p.village ? (
                 <View style={styles.villageBadge}>
                   <Ionicons name="location-outline" size={11} color={Palette.maroon} />
                   <Text style={styles.villageText}>
-                    {item.village}
-                    {item.paraMohalla ? ` • ${item.paraMohalla}` : ''}
+                    {p.village}
+                    {p.paraMohalla ? ` • ${p.paraMohalla}` : ''}
                   </Text>
                 </View>
               ) : null}
-              <View style={styles.metalBadge}>
-                <Text style={styles.metalText}>
-                  {item.metal}
-                  {item.purity ? ` ${item.purity}` : ''}
-                  {item.weightGrams ? ` • ${item.weightGrams}g` : ''}
-                </Text>
-              </View>
-              <View
-                style={[
-                  styles.statusBadge,
-                  isReleased ? styles.releasedBadge : styles.activeBadge,
-                ]}>
-                <Text
-                  style={[
-                    styles.statusText,
-                    { color: isReleased ? Palette.jamaGreen : Palette.warning },
-                  ]}>
-                  {isReleased ? 'RELEASED' : `${item.interestRateMonthly}% / mo`}
-                </Text>
-              </View>
+              {p.hasCompoundedActive && (
+                <View style={styles.metalBadge}>
+                  <Text style={styles.metalText}>1+ Yr Compound</Text>
+                </View>
+              )}
+              {hasActive && p.releasedEntries.length > 0 && (
+                <View style={[styles.statusBadge, styles.releasedBadge]}>
+                  <Text style={[styles.statusText, { color: Palette.jamaGreen }]}>
+                    +{p.releasedEntries.length} Released
+                  </Text>
+                </View>
+              )}
             </View>
           </View>
 
           <View style={styles.amountCol}>
             <Text style={styles.payableLabel}>
-              {isReleased ? 'PAID FULL' : 'CHHUDWANA'}
+              {hasActive ? 'TOTAL CHHUDWANA' : 'PAID FULL'}
             </Text>
             <Text
               style={[
                 styles.payableVal,
-                isReleased ? styles.greenText : styles.redText,
+                hasActive ? styles.redText : styles.greenText,
               ]}>
               {formatINR(totalDisplay)}
             </Text>
@@ -177,65 +162,48 @@ export default function GirviScreen() {
         <View style={styles.itemStrip}>
           <Ionicons name="sparkles-outline" size={14} color={Palette.maroon} />
           <Text style={styles.itemTitle} numberOfLines={1}>
-            {getGirviLineItems(item).length > 1
-              ? `${getGirviLineItems(item).length} Items: ${item.itemName}`
-              : item.itemName}
+            {itemPreview}
+            {moreCount > 0 ? ` +${moreCount} more` : ''}
           </Text>
-          <Text style={styles.durationText}>
-            {calc.durationLabel}
-            {calc.chargedMonths > 0 ? ` (${calc.chargedMonths}m)` : ''}
-          </Text>
+          <Text style={styles.durationText}>{p.entries.length} girvi</Text>
         </View>
 
-        <View style={styles.moneyGrid}>
-          <View style={styles.moneyBox}>
-            <Text style={styles.moneyLabel}>Mool (Principal)</Text>
-            <Text style={styles.moneyVal}>{formatINR(item.principalAmount)}</Text>
+        {hasActive && (
+          <View style={styles.moneyGrid}>
+            <View style={styles.moneyBox}>
+              <Text style={styles.moneyLabel}>Active Mool</Text>
+              <Text style={styles.moneyVal}>{formatINR(p.totalActivePrincipal)}</Text>
+            </View>
+            <View style={styles.moneyBox}>
+              <Text style={styles.moneyLabel}>Live Byaj</Text>
+              <Text style={[styles.moneyVal, { color: Palette.goldDark }]}>
+                +{formatINR(p.totalActiveInterest)}
+              </Text>
+            </View>
+            <View style={[styles.moneyBox, { alignItems: 'flex-end' }]}>
+              <Text style={styles.moneyLabel}>Latest Date</Text>
+              <Text style={styles.moneyDate}>
+                {formatDateDDMMMYYYY(p.latestGirviDate)}
+              </Text>
+            </View>
           </View>
-          <View style={styles.moneyBox}>
-            <Text style={styles.moneyLabel}>
-              {isReleased ? 'Byaj Paid' : 'Live Byaj'}
-            </Text>
-            <Text style={[styles.moneyVal, { color: Palette.goldDark }]}>
-              +{formatINR(interestDisplay)}
-            </Text>
-          </View>
-          <View style={[styles.moneyBox, { alignItems: 'flex-end' }]}>
-            <Text style={styles.moneyLabel}>
-              {isReleased ? 'Release Date' : 'Girvi Date'}
-            </Text>
-            <Text style={styles.moneyDate}>
-              {formatDateDDMMMYYYY(
-                isReleased && item.releaseDate ? item.releaseDate : item.girviDate
-              )}
-            </Text>
-          </View>
-        </View>
+        )}
 
         <View style={styles.footerRow}>
           <View style={styles.footerLeft}>
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation();
-                void handleToggleCopy(item);
-              }}
-              style={[
-                styles.copyPill,
-                item.hardCopyAdded ? styles.copyDone : styles.copyPending,
-              ]}>
-              <Ionicons
-                name={item.hardCopyAdded ? 'checkmark-circle' : 'book-outline'}
-                size={12}
-                color={item.hardCopyAdded ? Palette.jamaGreen : Palette.warning}
-              />
-              <Text
-                style={[
-                  styles.copyText,
-                  { color: item.hardCopyAdded ? Palette.jamaGreen : Palette.warning },
-                ]}>
-                {item.hardCopyAdded ? 'Copy ✓' : 'Copy Pending'}
-              </Text>
-            </Pressable>
+            {p.pendingHardCopyCount > 0 ? (
+              <View style={[styles.copyPill, styles.copyPending]}>
+                <Ionicons name="book-outline" size={12} color={Palette.warning} />
+                <Text style={[styles.copyText, { color: Palette.warning }]}>
+                  Copy Pending ({p.pendingHardCopyCount})
+                </Text>
+              </View>
+            ) : (
+              <View style={[styles.copyPill, styles.copyDone]}>
+                <Ionicons name="checkmark-circle" size={12} color={Palette.jamaGreen} />
+                <Text style={[styles.copyText, { color: Palette.jamaGreen }]}>Copy ✓</Text>
+              </View>
+            )}
 
             {commitment && (
               <View
@@ -265,37 +233,19 @@ export default function GirviScreen() {
             <Pressable
               onPress={(e) => {
                 e.stopPropagation();
-                void sendGirviSmsReminder(item, {
-                  onMissingPhone: () =>
-                    router.push({ pathname: '/girvi/new', params: { editId: item.id } }),
+                router.push({
+                  pathname: '/girvi/new',
+                  params: { groupKey: p.groupKey },
                 });
               }}
               hitSlop={6}
-              accessibilityLabel="Send SMS"
-              style={[styles.iconActionBtn, styles.smsIconBtn, !hasPhone && styles.waBtnMuted]}>
-              <Ionicons
-                name="chatbubble-ellipses-outline"
-                size={16}
-                color={hasPhone ? Palette.maroon : Palette.textMuted}
-              />
+              accessibilityLabel="Add Girvi for Customer"
+              style={[styles.iconActionBtn, styles.smsIconBtn]}>
+              <Ionicons name="add" size={18} color={Palette.maroon} />
             </Pressable>
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation();
-                void sendGirviWhatsAppReminder(item, {
-                  onMissingPhone: () =>
-                    router.push({ pathname: '/girvi/new', params: { editId: item.id } }),
-                });
-              }}
-              hitSlop={6}
-              accessibilityLabel="Send WhatsApp"
-              style={[styles.iconActionBtn, styles.waIconBtn, !hasPhone && styles.waBtnMuted]}>
-              <Ionicons
-                name="logo-whatsapp"
-                size={17}
-                color={hasPhone ? '#128C7E' : Palette.textMuted}
-              />
-            </Pressable>
+            <View style={[styles.iconActionBtn, styles.waIconBtn]}>
+              <Ionicons name="chevron-forward" size={16} color={Palette.maroon} />
+            </View>
           </View>
         </View>
       </Pressable>
@@ -313,7 +263,7 @@ export default function GirviScreen() {
           </View>
           <View style={styles.kpiDivider} />
           <View style={styles.kpiBox}>
-            <Text style={styles.kpiLabel}>Live Byaj (Simple)</Text>
+            <Text style={styles.kpiLabel}>Live Byaj (1Yr Comp.)</Text>
             <Text style={[styles.kpiVal, { color: Palette.goldDark }]}>
               +{formatINR(girviSummary.totalActiveInterest)}
             </Text>
@@ -424,8 +374,8 @@ export default function GirviScreen() {
       </View>
 
       <FlatList
-        data={filteredEntries}
-        keyExtractor={(item) => item.id}
+        data={filteredPortfolios}
+        keyExtractor={(item) => item.groupKey}
         renderItem={renderCard}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
