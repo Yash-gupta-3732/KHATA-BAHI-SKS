@@ -360,7 +360,7 @@ export default function GirviDetailScreen() {
         {/* Interest Calculation Card */}
         <View style={styles.card}>
           <View style={styles.sectionTitleRow}>
-            <Text style={styles.sectionTitle}>
+            <Text style={[styles.sectionTitle, styles.sectionTitleFlex]}>
               {isReleased ? 'Final Settlement (Paid Full)' : 'Live Byaj Hisab'}
             </Text>
             <View
@@ -397,9 +397,10 @@ export default function GirviDetailScreen() {
             </View>
           ) : null}
           <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Samay (Calendar Month Rule)</Text>
+            <Text style={styles.infoLabel}>Samay (Calendar Rule)</Text>
             <Text style={styles.infoVal}>
-              {calc.durationLabel} → {calc.billingLabel}
+              {calc.durationLabel}
+              {'\n'}→ {calc.billingLabel}
             </Text>
           </View>
           <View style={styles.infoRow}>
@@ -571,18 +572,23 @@ export default function GirviDetailScreen() {
           <Text style={styles.sectionTitle}>
             Girvi Saman Vivaran ({getGirviLineItems(entry).length})
           </Text>
-          {getGirviLineItems(entry).map((it, idx) => (
-            <View key={`${idx}-${it.name}`} style={styles.infoRow}>
-              <Text style={styles.infoLabel}>
-                Saman #{idx + 1}: {it.name}
-              </Text>
-              <Text style={styles.infoVal}>
-                {it.metal}
-                {it.purity ? ` ${it.purity}` : ''}
-                {it.weightGrams ? ` • ${it.weightGrams} g` : ''}
-              </Text>
-            </View>
-          ))}
+          {getGirviLineItems(entry).map((it, idx) => {
+            const showPurity =
+              it.purity &&
+              it.purity.trim().toLowerCase() !== it.metal.trim().toLowerCase();
+            return (
+              <View key={`${idx}-${it.name}`} style={styles.infoRow}>
+                <Text style={styles.infoLabel}>
+                  Saman #{idx + 1}: {it.name}
+                </Text>
+                <Text style={styles.infoVal}>
+                  {it.metal}
+                  {showPurity ? ` ${it.purity}` : ''}
+                  {it.weightGrams ? ` • ${it.weightGrams} g` : ''}
+                </Text>
+              </View>
+            );
+          })}
           <View style={styles.infoRow}>
             <Text style={styles.infoLabel}>Kul Weight (Total Vajan)</Text>
             <Text style={styles.infoVal}>
@@ -840,20 +846,31 @@ const styles = StyleSheet.create({
     color: Palette.maroon,
     marginBottom: Spacing.sm,
   },
+  sectionTitleFlex: {
+    flex: 1,
+    flexShrink: 1,
+    marginBottom: 0,
+  },
   infoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 5,
+    alignItems: 'flex-start',
+    gap: Spacing.sm,
+    paddingVertical: 6,
     borderBottomWidth: 1,
     borderBottomColor: Palette.divider,
   },
   infoLabel: {
+    flex: 1,
+    flexShrink: 1,
     fontSize: 13,
     color: Palette.textSecondary,
     fontWeight: '600',
   },
   infoVal: {
+    flexShrink: 1,
+    maxWidth: '58%',
+    textAlign: 'right',
     fontSize: 13.5,
     color: Palette.textPrimary,
     fontWeight: '800',
@@ -1193,9 +1210,10 @@ const styles = StyleSheet.create({
   },
   breakdownRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   breakdownLabel: {
     fontSize: 11,
@@ -1203,6 +1221,8 @@ const styles = StyleSheet.create({
     color: Palette.textSecondary,
   },
   breakdownVal: {
+    flexShrink: 1,
+    textAlign: 'right',
     fontSize: 11.5,
     color: Palette.textPrimary,
     fontWeight: '600',

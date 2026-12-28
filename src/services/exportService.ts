@@ -1088,7 +1088,11 @@ export async function generateAndShareGirviPdf(
 
   const itemRowsHtml = girviItems
     .map((it, idx) => {
-      const meta = [it.metal, it.purity || ''].filter(Boolean).join(' • ');
+      const purityLabel =
+        it.purity && it.purity.trim().toLowerCase() !== it.metal.trim().toLowerCase()
+          ? it.purity.trim()
+          : '';
+      const meta = [it.metal, purityLabel].filter(Boolean).join(' • ');
       return `
         <tr>
           <td>${idx + 1}</td>
@@ -1331,7 +1335,11 @@ export async function generateAndShareGirviPortfolioPdf(
     const items = getGirviLineItems(entry);
     const itemsHtml = items
       .map((it) => {
-        const tags = [it.metal, it.purity || '', it.weightGrams ? `${it.weightGrams}g` : '']
+        const purityLabel =
+          it.purity && it.purity.trim().toLowerCase() !== it.metal.trim().toLowerCase()
+            ? it.purity.trim()
+            : '';
+        const tags = [it.metal, purityLabel, it.weightGrams ? `${it.weightGrams}g` : '']
           .filter(Boolean)
           .join(' ');
         return `${escapeHtml(it.name)}${tags ? ` (${escapeHtml(tags)})` : ''}`;

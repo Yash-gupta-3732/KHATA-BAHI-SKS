@@ -328,7 +328,10 @@ export default function GirviCustomerPortfolioScreen() {
                     </Text>
                     <Text style={styles.itemMeta}>
                       {item.metal}
-                      {item.purity ? ` ${item.purity}` : ''}
+                      {item.purity &&
+                      item.purity.trim().toLowerCase() !== item.metal.trim().toLowerCase()
+                        ? ` ${item.purity}`
+                        : ''}
                       {item.weightGrams ? ` • ${item.weightGrams}g` : ''} •{' '}
                       {formatDateDDMMMYYYY(item.girviDate)}
                     </Text>
