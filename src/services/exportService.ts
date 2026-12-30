@@ -27,8 +27,10 @@ import {
 } from '@/utils/girvi';
 import {
   buildUnifiedJamaTimeline,
+  computeBillInterest,
   computeCustomerTotalsFromLedger,
   computePerBillLiveStatus,
+  computeTotalKhataInterest,
   getSaleLineItems,
 } from '@/utils/ledger';
 
@@ -350,6 +352,7 @@ export async function generateAndShareCustomerPdf(
   } = computeCustomerTotalsFromLedger(transactions, payments);
   const perBillStatus = computePerBillLiveStatus(transactions, payments);
   const jamaTimeline = buildUnifiedJamaTimeline(transactions, payments);
+  const khataInterest = computeTotalKhataInterest(transactions, payments);
 
   const totalOldExchange = sortedSales.reduce((sum, s) => sum + s.oldExchangeAmount, 0);
   const totalInitialPaid = sortedSales.reduce((sum, s) => sum + s.initialPaid, 0);
@@ -371,6 +374,16 @@ export async function generateAndShareCustomerPdf(
           }
           if (s.oldExchangeDetails) {
             metaParts.push(`Exch: ${escapeHtml(s.oldExchangeDetails)}`);
+          }
+          const billInt = khataInterest.byTxId.get(s.id);
+          if (s.interestEnabled && (s.interestRateMonthly ?? 0) > 0) {
+            metaParts.push(
+              `Byaj: ${s.interestRateMonthly}%/mo${
+                billInt && billInt.interestAmount > 0
+                  ? ` (+${formatINR(billInt.interestAmount)})`
+                  : ''
+              }`
+            );
           }
           const multiItemsHtml =
             lineItems.length > 1
@@ -606,6 +619,18 @@ export async function generateAndShareCustomerPdf(
               ${formatINR(liveBalanceDue)}
             </span>
           </div>
+          ${
+            khataInterest.totalInterest > 0
+              ? `<div class="final-row" style="margin-top:8px; border-top:1px solid #D4DFE3; padding-top:8px;">
+                   <span>Add: Live Byaj (Calendar • 1 Saal baad Compound)</span>
+                   <strong style="color:#A6771A;">+${formatINR(khataInterest.totalInterest)}</strong>
+                 </div>
+                 <div class="final-row">
+                   <strong style="color:#477785;">Total Payable (Baaki + Byaj)</strong>
+                   <strong class="red" style="font-size:15px;">${formatINR(liveBalanceDue + khataInterest.totalInterest)}</strong>
+                 </div>`
+              : ''
+          }
         </div>
 
         <div class="footer">
@@ -633,6 +658,8 @@ export async function generateAndShareSingleBillPdf(
   const purchaseJama = sale.initialPaid + sale.oldExchangeAmount;
   const totalJamaOnBill = billStatus?.totalJamaOnBill ?? purchaseJama;
   const liveBillBaaki = billStatus?.liveBaaki ?? sale.totalAmount - purchaseJama;
+  const billInterest = computeBillInterest(sale, liveBillBaaki);
+  const accountInterest = computeTotalKhataInterest(allTransactions, allPayments);
 
   const linkedPayments = allPayments
     .filter((p) => p.linkedTxId === sale.id)
@@ -810,6 +837,64 @@ export async function generateAndShareSingleBillPdf(
           <tbody>${jamaSectionHtml}</tbody>
         </table>
 
+        ${
+          billInterest && billInterest.interestAmount > 0
+            ? `<h3>Byaj / Interest Vivaran (${billInterest.isCompounded ? 'Annual Compound after 12 Months' : 'Calendar Full Month • Simple'})</h3>
+               <table>
+                 <thead>
+                   <tr>
+                     <th>Baaki Basis</th>
+                     <th>Duration</th>
+                     <th class="num">Rate</th>
+                     <th class="num">Byaj</th>
+                   </tr>
+                 </thead>
+                 <tbody>
+                   <tr>
+                     <td><strong>${formatINR(Math.max(0, liveBillBaaki))}</strong></td>
+                     <td>
+                       <strong>${escapeHtml(billInterest.durationLabel)}</strong>
+                       <div class="sub">${billInterest.daysElapsed} din → ${escapeHtml(billInterest.billingLabel)}</div>
+                     </td>
+                     <td class="num">${sale.interestRateMonthly}% / mo</td>
+                     <td class="num" style="color:#A6771A;"><strong>+${formatINR(billInterest.interestAmount)}</strong></td>
+                   </tr>
+                 </tbody>
+               </table>
+               ${
+                 billInterest.isCompounded
+                   ? `<h3>Salana Compound Breakdown (Har 12 Mahine Baad)</h3>
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Saal (Year)</th>
+                            <th class="num">Months</th>
+                            <th class="num">Baaki Basis</th>
+                            <th class="num">Byaj</th>
+                            <th class="num">Closing Total</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          ${billInterest.yearlyBreakdown
+                            .map(
+                              (y) => `
+                                <tr>
+                                  <td><strong>Year ${y.year}</strong>${y.isCompounded ? ' (Compound)' : ''}</td>
+                                  <td class="num">${y.monthsCharged}m</td>
+                                  <td class="num">${formatINR(y.startPrincipal)}</td>
+                                  <td class="num" style="color:#A6771A;">+${formatINR(y.interestAmount)}</td>
+                                  <td class="num"><strong>${formatINR(y.endAmount)}</strong></td>
+                                </tr>
+                              `
+                            )
+                            .join('')}
+                        </tbody>
+                      </table>`
+                   : ''
+               }`
+            : ''
+        }
+
         <div class="final-box">
           ${
             (sale.discountAmount ?? 0) > 0
@@ -830,10 +915,22 @@ export async function generateAndShareSingleBillPdf(
             <span class="final-net-val ${liveBillBaaki > 0 ? 'red' : 'green'}">${formatINR(liveBillBaaki)}</span>
           </div>
           ${
+            billInterest && billInterest.interestAmount > 0
+              ? `<div class="final-row" style="margin-top:8px; border-top:1px solid #D4DFE3; padding-top:8px;">
+                   <span>Add: Live Byaj (${escapeHtml(billInterest.billingLabel)} • ${escapeHtml(billInterest.interestTypeLabel)})</span>
+                   <strong style="color:#A6771A;">+${formatINR(billInterest.interestAmount)}</strong>
+                 </div>
+                 <div class="final-row">
+                   <strong style="color:#477785;">Kul Deya (Baaki + Byaj)</strong>
+                   <strong class="red" style="font-size:15px;">${formatINR(liveBillBaaki + billInterest.interestAmount)}</strong>
+                 </div>`
+              : ''
+          }
+          ${
             Math.abs(accountTotals.balanceDue - liveBillBaaki) > 0.5
               ? `<div class="acct-note">
-                   <span>Kul Khata Baaki (Sabhi Bills Milakar):</span>
-                   <strong class="${accountTotals.balanceDue > 0 ? 'red' : 'green'}">${formatINR(accountTotals.balanceDue)}</strong>
+                   <span>Kul Khata Baaki${accountInterest.totalInterest > 0 ? ' (+ Byaj)' : ''} (Sabhi Bills Milakar):</span>
+                   <strong class="${accountTotals.balanceDue > 0 ? 'red' : 'green'}">${formatINR(accountTotals.balanceDue)}${accountInterest.totalInterest > 0 ? ` (+${formatINR(accountInterest.totalInterest)})` : ''}</strong>
                  </div>`
               : ''
           }

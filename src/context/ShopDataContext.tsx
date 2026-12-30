@@ -525,11 +525,19 @@ interface ShopDataContextValue {
   }>;
   sendWhatsAppReminder: (
     customer: Customer,
-    options?: { latestItemOverride?: string; onMissingPhone?: () => void }
+    options?: {
+      latestItemOverride?: string;
+      interestAmount?: number;
+      onMissingPhone?: () => void;
+    }
   ) => Promise<void>;
   sendSmsReminder: (
     customer: Customer,
-    options?: { latestItemOverride?: string; onMissingPhone?: () => void }
+    options?: {
+      latestItemOverride?: string;
+      interestAmount?: number;
+      onMissingPhone?: () => void;
+    }
   ) => Promise<void>;
   // Girvi Operations
   addGirvi: (input: GirviInput) => Promise<string>;
@@ -1170,6 +1178,8 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
           commitmentDate: input.commitmentDate ?? null,
           commitmentNote: input.commitmentDate ? (input.commitmentNote || '').trim() : '',
           hardCopyAdded: Boolean(input.hardCopyAdded ?? false),
+          interestEnabled: Boolean(input.interestEnabled ?? false),
+          interestRateMonthly: input.interestEnabled ? Number(input.interestRateMonthly ?? 0) : 0,
           createdAt: Date.now(),
         };
         setDemoStore((prev) => {
@@ -1222,6 +1232,10 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
                   commitmentNote: input.commitmentDate ? (input.commitmentNote || '').trim() : '',
                   hardCopyAdded:
                     input.hardCopyAdded !== undefined ? Boolean(input.hardCopyAdded) : t.hardCopyAdded,
+                  interestEnabled: Boolean(input.interestEnabled ?? false),
+                  interestRateMonthly: input.interestEnabled
+                    ? Number(input.interestRateMonthly ?? 0)
+                    : 0,
                 }
               : t
           );
@@ -1504,7 +1518,11 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
   const sendWhatsAppReminder = useCallback(
     async (
       customer: Customer,
-      options?: { latestItemOverride?: string; onMissingPhone?: () => void }
+      options?: {
+        latestItemOverride?: string;
+        interestAmount?: number;
+        onMissingPhone?: () => void;
+      }
     ) => {
       if (!isValidIndianPhone(customer.phone)) {
         const fallbackPhone = getAllPhones(customer).find((p) => isValidIndianPhone(p));
@@ -1522,7 +1540,8 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
         const message = buildWhatsAppReminderText(
           customer,
           shopProfile,
-          options?.latestItemOverride
+          options?.latestItemOverride,
+          options?.interestAmount
         );
         await Linking.openURL(buildWhatsAppUrl(fallbackPhone, message));
         return;
@@ -1531,7 +1550,8 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
       const message = buildWhatsAppReminderText(
         customer,
         shopProfile,
-        options?.latestItemOverride
+        options?.latestItemOverride,
+        options?.interestAmount
       );
       const url = buildWhatsAppUrl(customer.phone, message);
       const supported = await Linking.canOpenURL(url);
@@ -1771,7 +1791,11 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
   const sendSmsReminder = useCallback(
     async (
       customer: Customer,
-      options?: { latestItemOverride?: string; onMissingPhone?: () => void }
+      options?: {
+        latestItemOverride?: string;
+        interestAmount?: number;
+        onMissingPhone?: () => void;
+      }
     ) => {
       const targetPhone = isValidIndianPhone(customer.phone)
         ? customer.phone
@@ -1790,7 +1814,8 @@ export function ShopDataProvider({ children }: { children: React.ReactNode }) {
       const message = buildSmsReminderText(
         customer,
         shopProfile,
-        options?.latestItemOverride
+        options?.latestItemOverride,
+        options?.interestAmount
       );
       await Linking.openURL(buildSmsUrl(targetPhone, message));
     },

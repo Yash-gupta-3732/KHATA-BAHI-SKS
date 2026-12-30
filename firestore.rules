@@ -74,7 +74,9 @@ service cloud.firestore {
             && (!('notes' in request.resource.data) || isBoundedString(request.resource.data.notes, 600))
             && (!('commitmentDate' in request.resource.data) || isOptionalDate(request.resource.data.commitmentDate))
             && (!('commitmentNote' in request.resource.data) || isBoundedString(request.resource.data.commitmentNote, 300))
-            && (!('hardCopyAdded' in request.resource.data) || request.resource.data.hardCopyAdded is bool);
+            && (!('hardCopyAdded' in request.resource.data) || request.resource.data.hardCopyAdded is bool)
+            && (!('interestEnabled' in request.resource.data) || request.resource.data.interestEnabled is bool)
+            && (!('interestRateMonthly' in request.resource.data) || (isNonNegNumber(request.resource.data.interestRateMonthly) && request.resource.data.interestRateMonthly <= 100));
         }
 
         match /payments/{paymentId} {

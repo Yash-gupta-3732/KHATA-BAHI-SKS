@@ -1,5 +1,6 @@
 import { JamaPayment, SaleLineItem, SaleTransaction } from '@/types/khata';
 import { mapPurityToMetalCategory } from '@/utils/format';
+import { calculateGirviInterest, GirviInterestBreakdown } from '@/utils/girvi';
 
 export function roundMoney(n: number): number {
   return Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
@@ -44,6 +45,59 @@ export interface CustomerLedgerTotals {
   totalBilled: number; // Sum of original bill prices (totalAmount)
   totalPaid: number; // Sum of initialPaid + oldExchangeAmount + all installment payments
   balanceDue: number; // totalBilled - totalPaid
+}
+
+export interface KhataInterestSummary {
+  totalInterest: number;
+  byTxId: Map<string, GirviInterestBreakdown>;
+  hasAnyInterestEnabled: boolean;
+}
+
+/**
+ * Computes optional per-bill interest on the remaining balance (liveBaaki)
+ * using the exact Girvi calendar full-month ceiling + 12-month annual compound rule.
+ */
+export function computeBillInterest(
+  tx: SaleTransaction,
+  liveBaaki: number,
+  asOfDateMs = Date.now()
+): GirviInterestBreakdown | null {
+  const rate = Number(tx.interestRateMonthly ?? 0);
+  if (!tx.interestEnabled || !Number.isFinite(rate) || rate <= 0 || liveBaaki <= 0) {
+    return null;
+  }
+  return calculateGirviInterest(liveBaaki, rate, tx.date, asOfDateMs);
+}
+
+export function computeTotalKhataInterest(
+  transactions: SaleTransaction[],
+  payments: JamaPayment[],
+  asOfDateMs = Date.now()
+): KhataInterestSummary {
+  const statusMap = computePerBillLiveStatus(transactions, payments);
+  const byTxId = new Map<string, GirviInterestBreakdown>();
+  let totalInterest = 0;
+  let hasAnyInterestEnabled = false;
+
+  for (const tx of transactions) {
+    if (tx.interestEnabled && (tx.interestRateMonthly ?? 0) > 0) {
+      hasAnyInterestEnabled = true;
+    }
+    const liveBaaki =
+      statusMap.get(tx.id)?.liveBaaki ??
+      tx.totalAmount - (tx.initialPaid + tx.oldExchangeAmount);
+    const calc = computeBillInterest(tx, liveBaaki, asOfDateMs);
+    if (calc) {
+      byTxId.set(tx.id, calc);
+      totalInterest += calc.interestAmount;
+    }
+  }
+
+  return {
+    totalInterest: roundMoney(totalInterest),
+    byTxId,
+    hasAnyInterestEnabled,
+  };
 }
 
 export function computeCustomerTotalsFromLedger(

@@ -29,6 +29,7 @@ import {
   formatINR,
   parsePositiveNumber,
 } from '@/utils/format';
+import { calculateGirviInterest } from '@/utils/girvi';
 import { getSaleLineItems, roundMoney } from '@/utils/ledger';
 
 interface LineItemDraft {
@@ -82,6 +83,12 @@ export default function AddOrEditSaleScreen() {
   const [commitmentNote, setCommitmentNote] = useState('');
   const [hardCopyAdded, setHardCopyAdded] = useState(false);
 
+  // Optional Per-Bill Byaj (Interest)
+  const [interestEnabled, setInterestEnabled] = useState(false);
+  const [interestRateMode, setInterestRateMode] = useState<'1' | '2' | '3' | 'CUSTOM'>('2');
+  const [customInterestRateText, setCustomInterestRateText] = useState('');
+  const [anchorNowMs] = useState(() => Date.now());
+
   const [saving, setSaving] = useState(false);
   const [loadedExisting, setLoadedExisting] = useState(false);
 
@@ -124,6 +131,19 @@ export default function AddOrEditSaleScreen() {
           setCommitmentDateMs(found.commitmentDate ?? null);
           setCommitmentNote(found.commitmentNote ?? '');
           setHardCopyAdded(Boolean(found.hardCopyAdded));
+          const savedRate = Number(found.interestRateMonthly ?? 0);
+          if (found.interestEnabled && savedRate > 0) {
+            setInterestEnabled(true);
+            if (savedRate === 1 || savedRate === 2 || savedRate === 3) {
+              setInterestRateMode(String(savedRate) as '1' | '2' | '3');
+              setCustomInterestRateText('');
+            } else {
+              setInterestRateMode('CUSTOM');
+              setCustomInterestRateText(String(savedRate));
+            }
+          } else {
+            setInterestEnabled(false);
+          }
           if (
             found.oldExchangeAmount > 0 ||
             found.oldExchangeDetails ||
@@ -159,6 +179,18 @@ export default function AddOrEditSaleScreen() {
   const netPayable = Math.max(0, grossAmount - oldExchangeAmount);
   const initialPaid = parsePositiveNumber(initialPaidText);
   const remainingBaaki = roundMoney(netPayable - initialPaid);
+  const activeInterestRate =
+    interestRateMode === '1'
+      ? 1
+      : interestRateMode === '2'
+      ? 2
+      : interestRateMode === '3'
+      ? 3
+      : parsePositiveNumber(customInterestRateText);
+  const interestPreview =
+    interestEnabled && remainingBaaki > 0 && activeInterestRate > 0
+      ? calculateGirviInterest(remainingBaaki, activeInterestRate, dateMs, anchorNowMs)
+      : null;
 
   const handleSave = async () => {
     if (!customerId) {
@@ -206,6 +238,10 @@ export default function AddOrEditSaleScreen() {
       );
       return;
     }
+    if (interestEnabled && (activeInterestRate <= 0 || activeInterestRate > 100)) {
+      showAlert('Check Byaj Dar', 'Byaj percentage (%) 0 se 100 ke beech daalein ya Byaj OFF karein.');
+      return;
+    }
 
     const weightSum = cleanedItems.reduce((sum, it) => sum + (it.weightGrams ?? 0), 0);
     const derivedItemName = cleanedItems.map((it) => it.name).join(', ').slice(0, 180);
@@ -231,6 +267,8 @@ export default function AddOrEditSaleScreen() {
         commitmentDate: commitmentDateMs,
         commitmentNote: commitmentDateMs ? commitmentNote.trim() : '',
         hardCopyAdded,
+        interestEnabled,
+        interestRateMonthly: interestEnabled ? activeInterestRate : 0,
       };
       if (isEditing && txId) {
         await editSale(customerId, txId, payload);
@@ -486,6 +524,95 @@ export default function AddOrEditSaleScreen() {
               </Text>
             </View>
           </View>
+        </View>
+
+        {/* Optional Per-Bill Byaj (Interest) */}
+        <View style={styles.card}>
+          <View style={styles.itemsHeader}>
+            <View style={styles.itemsTitleWrap}>
+              <Ionicons name="trending-up-outline" size={18} color={Palette.goldDark} />
+              <Text style={styles.sectionTitle}>Byaj / Interest (Optional)</Text>
+            </View>
+            <Pressable
+              onPress={() => setInterestEnabled((v) => !v)}
+              style={[
+                styles.byajTogglePill,
+                interestEnabled ? styles.byajToggleOn : styles.byajToggleOff,
+              ]}>
+              <Text
+                style={[
+                  styles.byajToggleText,
+                  { color: interestEnabled ? Palette.white : Palette.textSecondary },
+                ]}>
+                {interestEnabled ? 'ON ✓' : 'OFF'}
+              </Text>
+            </Pressable>
+          </View>
+
+          <Text style={styles.helperSub}>
+            Sirf is bill ke bache hue baaki par lagega. (Default OFF — bina byaj ke)
+          </Text>
+
+          {interestEnabled && (
+            <>
+              <Text style={styles.label}>Byaj Dar (% Prati Mahina)</Text>
+              <View style={styles.purityWrap}>
+                {(['1', '2', '3'] as const).map((preset) => {
+                  const active = interestRateMode === preset;
+                  return (
+                    <Pressable
+                      key={preset}
+                      onPress={() => setInterestRateMode(preset)}
+                      style={[styles.chip, active && styles.chipActive]}>
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                        {preset}% / mahina
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+                <Pressable
+                  onPress={() => setInterestRateMode('CUSTOM')}
+                  style={[styles.chip, interestRateMode === 'CUSTOM' && styles.chipActive]}>
+                  <Text
+                    style={[
+                      styles.chipText,
+                      interestRateMode === 'CUSTOM' && styles.chipTextActive,
+                    ]}>
+                    Custom %
+                  </Text>
+                </Pressable>
+              </View>
+
+              {interestRateMode === 'CUSTOM' && (
+                <View style={{ marginTop: Spacing.sm }}>
+                  <Text style={styles.label}>Custom Byaj Percentage (% per month)</Text>
+                  <TextInput
+                    value={customInterestRateText}
+                    onChangeText={setCustomInterestRateText}
+                    keyboardType="decimal-pad"
+                    placeholder="e.g., 1.5 or 2.5"
+                    placeholderTextColor={Palette.textMuted}
+                    style={styles.input}
+                  />
+                </View>
+              )}
+
+              {interestPreview ? (
+                <View style={styles.byajPreviewBox}>
+                  <Text style={styles.byajPreviewTitle}>
+                    Baaki {formatINR(remainingBaaki)} @ {activeInterestRate}% / mo ({interestPreview.durationLabel} → {interestPreview.billingLabel})
+                  </Text>
+                  <Text style={styles.byajPreviewVal}>
+                    Byaj: +{formatINR(interestPreview.interestAmount)} • Total: {formatINR(remainingBaaki + interestPreview.interestAmount)}
+                  </Text>
+                </View>
+              ) : (
+                <Text style={styles.byajHint}>
+                  Rule: Calendar full-month (min 1 mahina, +1 din = agla pura mahina) aur 12 mahine baad Annual Compound.
+                </Text>
+              )}
+            </>
+          )}
         </View>
 
         {/* Commitment Date (Vaada) & Hard Copy Check */}
@@ -1026,5 +1153,48 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '800',
     color: Palette.white,
+  },
+  byajTogglePill: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  byajToggleOn: {
+    backgroundColor: Palette.maroon,
+    borderColor: Palette.maroon,
+  },
+  byajToggleOff: {
+    backgroundColor: Palette.ivoryBg,
+    borderColor: Palette.ivoryBorder,
+  },
+  byajToggleText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  byajPreviewBox: {
+    marginTop: Spacing.sm,
+    backgroundColor: Palette.goldTint,
+    borderWidth: 1,
+    borderColor: Palette.goldLight,
+    borderRadius: Radii.md,
+    padding: Spacing.md,
+    gap: 2,
+  },
+  byajPreviewTitle: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: Palette.textSecondary,
+  },
+  byajPreviewVal: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: Palette.maroon,
+  },
+  byajHint: {
+    marginTop: Spacing.xs,
+    fontSize: 11.5,
+    color: Palette.textSecondary,
+    lineHeight: 16,
   },
 });

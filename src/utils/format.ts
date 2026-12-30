@@ -266,7 +266,8 @@ export function parsePositiveNumber(raw: string): number {
 export function buildWhatsAppReminderText(
   customer: Customer,
   shopProfile: ShopProfile,
-  latestItemOverride?: string
+  latestItemOverride?: string,
+  extraInterest?: number
 ): string {
   const template = shopProfile.whatsappTemplate?.trim() || '';
   const recentSaman =
@@ -274,6 +275,14 @@ export function buildWhatsAppReminderText(
   const relType = resolveRelationType(customer);
   const cleanGuardian = stripRelationPrefix(customer.fatherName || '') || '-';
   const relationLine = formatCustomerRelation(customer);
+  const interestVal =
+    extraInterest && Number.isFinite(extraInterest) && extraInterest > 0
+      ? Math.round(extraInterest)
+      : 0;
+  const interestLine =
+    interestVal > 0
+      ? `\n\n• Live Byaj (1 Saal baad Compound): +${formatINR(interestVal)}\n• *Total Payable (Baaki + Byaj): ${formatINR(customer.balanceDue + interestVal)}*`
+      : '';
 
   const replacements: Record<string, string> = {
     '{customerName}': customer.name,
@@ -292,7 +301,7 @@ export function buildWhatsAppReminderText(
   };
 
   if (!template) {
-    return `Namaste ${customer.name} ji (${relationLine}, ${customer.village}),\n\n*${shopProfile.shopName}*\nAapka Khata Vivaran:\n• Kul Kharidari: ${formatINR(customer.totalBilled)}\n• Kul Jama: ${formatINR(customer.totalPaid)}\n• *Shesh Baaki: ${formatINR(customer.balanceDue)}*\n\nRecent Saman: ${recentSaman}\nKripya suvidha anusar shesh rashi jama karwayein. Dhanyawad!`;
+    return `Namaste ${customer.name} ji (${relationLine}, ${customer.village}),\n\n*${shopProfile.shopName}*\nAapka Khata Vivaran:\n• Kul Kharidari: ${formatINR(customer.totalBilled)}\n• Kul Jama: ${formatINR(customer.totalPaid)}\n• *Shesh Baaki: ${formatINR(customer.balanceDue)}*${interestLine}\n\nRecent Saman: ${recentSaman}\nKripya suvidha anusar shesh rashi jama karwayein. Dhanyawad!`;
   }
 
   // Upgrade legacy "S/O {fatherName}" / "W/O {fatherName}" / "D/O {fatherName}" templates automatically
@@ -300,7 +309,7 @@ export function buildWhatsAppReminderText(
   for (const [token, value] of Object.entries(replacements)) {
     message = message.split(token).join(value);
   }
-  return message;
+  return `${message}${interestLine}`;
 }
 
 export function buildWhatsAppUrl(phone: string, message: string): string {
@@ -311,7 +320,8 @@ export function buildWhatsAppUrl(phone: string, message: string): string {
 export function buildSmsReminderText(
   customer: Customer,
   shopProfile: ShopProfile,
-  latestItemOverride?: string
+  latestItemOverride?: string,
+  extraInterest?: number
 ): string {
   const template = shopProfile.smsTemplate?.trim() || DEFAULT_SMS_TEMPLATE;
   const recentSaman =
@@ -319,6 +329,14 @@ export function buildSmsReminderText(
   const relType = resolveRelationType(customer);
   const cleanGuardian = stripRelationPrefix(customer.fatherName || '') || '-';
   const relationLine = formatCustomerRelation(customer);
+  const interestVal =
+    extraInterest && Number.isFinite(extraInterest) && extraInterest > 0
+      ? Math.round(extraInterest)
+      : 0;
+  const interestSuffix =
+    interestVal > 0
+      ? ` | Byaj: +${formatINR(interestVal)} | Total w/ Byaj: ${formatINR(customer.balanceDue + interestVal)}`
+      : '';
 
   const replacements: Record<string, string> = {
     '{customerName}': customer.name,
@@ -340,7 +358,7 @@ export function buildSmsReminderText(
   for (const [token, value] of Object.entries(replacements)) {
     message = message.split(token).join(value);
   }
-  return message.replace(/\*/g, '');
+  return `${message.replace(/\*/g, '')}${interestSuffix}`;
 }
 
 export function buildSmsUrl(phone: string, message: string): string {

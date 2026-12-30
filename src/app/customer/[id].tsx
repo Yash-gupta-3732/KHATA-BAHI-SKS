@@ -39,6 +39,7 @@ import {
   buildUnifiedJamaTimeline,
   computeCustomerTotalsFromLedger,
   computePerBillLiveStatus,
+  computeTotalKhataInterest,
   getSaleLineItems,
 } from '@/utils/ledger';
 
@@ -122,6 +123,11 @@ export default function CustomerDetailScreen() {
     [transactions, payments]
   );
 
+  const khataInterest = useMemo(
+    () => computeTotalKhataInterest(transactions, payments, anchorNowMs),
+    [transactions, payments, anchorNowMs]
+  );
+
   const jamaTimeline = useMemo(
     () => buildUnifiedJamaTimeline(transactions, payments),
     [transactions, payments]
@@ -162,6 +168,7 @@ export default function CustomerDetailScreen() {
       },
       {
         latestItemOverride: latestSaleLabel,
+        interestAmount: khataInterest.totalInterest,
         onMissingPhone: () =>
           router.push({ pathname: '/customer/new', params: { editId: customer.id } }),
       }
@@ -178,6 +185,7 @@ export default function CustomerDetailScreen() {
       },
       {
         latestItemOverride: latestSaleLabel,
+        interestAmount: khataInterest.totalInterest,
         onMissingPhone: () =>
           router.push({ pathname: '/customer/new', params: { editId: customer.id } }),
       }
@@ -477,6 +485,18 @@ export default function CustomerDetailScreen() {
               </Text>
             </View>
           </View>
+
+          {khataInterest.totalInterest > 0 && (
+            <View style={styles.interestBanner}>
+              <Ionicons name="trending-up-outline" size={14} color={Palette.goldDark} />
+              <Text style={styles.interestBannerText}>
+                Live Byaj: +{formatINR(khataInterest.totalInterest)} • Total w/ Byaj:{' '}
+                <Text style={{ color: Palette.baakiRed, fontWeight: '800' }}>
+                  {formatINR(displayBaaki + khataInterest.totalInterest)}
+                </Text>
+              </Text>
+            </View>
+          )}
         </View>
 
         {/* Primary Action Buttons */}
@@ -645,7 +665,8 @@ export default function CustomerDetailScreen() {
                   {(tx.metalPurity ||
                     tx.weightGrams ||
                     (tx.discountAmount ?? 0) > 0 ||
-                    tx.oldExchangeAmount > 0) && (
+                    tx.oldExchangeAmount > 0 ||
+                    (tx.interestEnabled && (tx.interestRateMonthly ?? 0) > 0)) && (
                     <View style={styles.badgesWrap}>
                       {tx.metalPurity && billItems.length === 1 && (
                         <View style={styles.goldTag}>
@@ -671,6 +692,19 @@ export default function CustomerDetailScreen() {
                           </Text>
                         </View>
                       )}
+                      {tx.interestEnabled && (tx.interestRateMonthly ?? 0) > 0 && (() => {
+                        const bi = khataInterest.byTxId.get(tx.id);
+                        return (
+                          <View style={styles.goldTag}>
+                            <Text style={styles.goldTagText}>
+                              Byaj: {tx.interestRateMonthly}%/mo
+                              {bi && bi.interestAmount > 0
+                                ? ` (+${formatINR(bi.interestAmount)})`
+                                : ''}
+                            </Text>
+                          </View>
+                        );
+                      })()}
                     </View>
                   )}
 
@@ -1621,5 +1655,25 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: Palette.baakiRed,
+  },
+  interestBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: Spacing.sm,
+    backgroundColor: Palette.goldTint,
+    borderWidth: 1,
+    borderColor: Palette.goldLight,
+    borderRadius: Radii.md,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 7,
+  },
+  interestBannerText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Palette.maroon,
+    textAlign: 'center',
+    flexShrink: 1,
   },
 });

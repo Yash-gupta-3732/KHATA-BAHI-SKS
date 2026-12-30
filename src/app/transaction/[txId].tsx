@@ -22,7 +22,11 @@ import {
   formatINR,
   getCommitmentStatus,
 } from '@/utils/format';
-import { computePerBillLiveStatus, getSaleLineItems } from '@/utils/ledger';
+import {
+  computeBillInterest,
+  computePerBillLiveStatus,
+  getSaleLineItems,
+} from '@/utils/ledger';
 
 export default function BillDetailScreen() {
   const router = useRouter();
@@ -46,6 +50,7 @@ export default function BillDetailScreen() {
   const [payments, setPayments] = useState<JamaPayment[]>([]);
   const [loading, setLoading] = useState(true);
   const [generatingPdf, setGeneratingPdf] = useState(false);
+  const [anchorNowMs] = useState(() => Date.now());
 
   useEffect(() => {
     if (!customerId) return;
@@ -185,6 +190,7 @@ export default function BillDetailScreen() {
   };
 
   const commitmentStatus = getCommitmentStatus(sale.commitmentDate, liveBaaki);
+  const billInterest = computeBillInterest(sale, liveBaaki, anchorNowMs);
 
   return (
     <View style={styles.root}>
@@ -409,6 +415,100 @@ export default function BillDetailScreen() {
             </View>
           </View>
         ) : null}
+
+        {/* Optional Live Byaj Card */}
+        {sale.interestEnabled && (sale.interestRateMonthly ?? 0) > 0 && (
+          <View style={styles.card}>
+            <View style={styles.byajTitleRow}>
+              <Text style={styles.sectionTitle}>Live Byaj Hisab</Text>
+              <View
+                style={[
+                  styles.byajRulePill,
+                  billInterest?.isCompounded
+                    ? styles.byajRuleCompound
+                    : styles.byajRuleSimple,
+                ]}>
+                <Text
+                  style={[
+                    styles.byajRuleText,
+                    {
+                      color: billInterest?.isCompounded
+                        ? Palette.goldDark
+                        : Palette.maroon,
+                    },
+                  ]}>
+                  {!billInterest
+                    ? 'Settled (₹0)'
+                    : billInterest.isCompounded
+                    ? 'Annual Compound'
+                    : 'Simple (≤ 12m)'}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.byajRow}>
+              <Text style={styles.byajLabel}>Baaki Basis</Text>
+              <Text style={styles.byajVal}>{formatINR(Math.max(0, liveBaaki))}</Text>
+            </View>
+            <View style={styles.byajRow}>
+              <Text style={styles.byajLabel}>Byaj Dar (1 Saal baad Compound)</Text>
+              <Text style={styles.byajVal}>{sale.interestRateMonthly}% prati mahina</Text>
+            </View>
+            {billInterest && (
+              <>
+                <View style={styles.byajRow}>
+                  <Text style={styles.byajLabel}>Samay (Calendar Rule)</Text>
+                  <Text style={styles.byajVal}>
+                    {billInterest.durationLabel}
+                    {'\n'}→ {billInterest.billingLabel}
+                  </Text>
+                </View>
+                <View style={styles.byajRow}>
+                  <Text style={styles.byajLabel}>Ab tak ka Byaj</Text>
+                  <Text style={[styles.byajVal, { color: Palette.goldDark }]}>
+                    +{formatINR(billInterest.interestAmount)}
+                  </Text>
+                </View>
+                <View style={styles.byajRow}>
+                  <Text style={styles.byajLabel}>
+                    {billInterest.isCompounded
+                      ? 'Current Monthly Byaj'
+                      : 'Monthly Byaj'}
+                  </Text>
+                  <Text style={styles.byajVal}>
+                    {formatINR(billInterest.currentMonthlyInterest)} / mo
+                  </Text>
+                </View>
+                {billInterest.isCompounded && (
+                  <View style={styles.byajBreakdownBox}>
+                    <Text style={styles.byajBreakdownTitle}>
+                      Salana Compound Breakdown (Har 12 Mahine Baad)
+                    </Text>
+                    {billInterest.yearlyBreakdown.map((yr) => (
+                      <View key={yr.year} style={styles.byajBreakdownRow}>
+                        <Text style={styles.byajBreakdownLabel}>
+                          Year {yr.year} ({yr.monthsCharged}m{yr.isCompounded ? ' • Comp.' : ''})
+                        </Text>
+                        <Text style={styles.byajBreakdownVal}>
+                          {formatINR(yr.startPrincipal)} + {formatINR(yr.interestAmount)} ={' '}
+                          <Text style={{ fontWeight: '800', color: Palette.maroon }}>
+                            {formatINR(yr.endAmount)}
+                          </Text>
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+                <View style={styles.byajTotalBox}>
+                  <Text style={styles.byajTotalLabel}>Kul Deya (Baaki + Byaj)</Text>
+                  <Text style={[styles.byajTotalVal, styles.redText]}>
+                    {formatINR(liveBaaki + billInterest.interestAmount)}
+                  </Text>
+                </View>
+              </>
+            )}
+          </View>
+        )}
 
         {/* Full Itemized Saman List */}
         <View style={styles.card}>
@@ -982,6 +1082,109 @@ const styles = StyleSheet.create({
   },
   miniCopyText: {
     fontSize: 10,
+    fontWeight: '800',
+  },
+  byajTitleRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: Spacing.sm,
+  },
+  byajRulePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+  },
+  byajRuleCompound: {
+    backgroundColor: Palette.goldTint,
+    borderColor: Palette.gold,
+  },
+  byajRuleSimple: {
+    backgroundColor: Palette.maroonTint,
+    borderColor: Palette.ivoryBorder,
+  },
+  byajRuleText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  byajRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: Spacing.sm,
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: Palette.divider,
+  },
+  byajLabel: {
+    flex: 1,
+    flexShrink: 1,
+    fontSize: 13,
+    color: Palette.textSecondary,
+    fontWeight: '600',
+  },
+  byajVal: {
+    flexShrink: 1,
+    maxWidth: '58%',
+    textAlign: 'right',
+    fontSize: 13.5,
+    color: Palette.textPrimary,
+    fontWeight: '800',
+  },
+  byajBreakdownBox: {
+    marginTop: Spacing.sm,
+    backgroundColor: Palette.goldTint,
+    borderWidth: 1,
+    borderColor: Palette.goldLight,
+    borderRadius: Radii.md,
+    padding: Spacing.sm,
+    gap: 4,
+  },
+  byajBreakdownTitle: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: Palette.maroon,
+    marginBottom: 2,
+  },
+  byajBreakdownRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 6,
+  },
+  byajBreakdownLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.textSecondary,
+  },
+  byajBreakdownVal: {
+    flexShrink: 1,
+    textAlign: 'right',
+    fontSize: 11.5,
+    color: Palette.textPrimary,
+    fontWeight: '600',
+  },
+  byajTotalBox: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Palette.ivoryBg,
+    borderRadius: Radii.md,
+    padding: Spacing.md,
+    marginTop: Spacing.md,
+  },
+  byajTotalLabel: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '800',
+    color: Palette.maroon,
+  },
+  byajTotalVal: {
+    fontSize: 19,
     fontWeight: '800',
   },
 });

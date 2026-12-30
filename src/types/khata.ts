@@ -151,6 +151,8 @@ export interface SaleTransaction {
   commitmentDate?: number | null;
   commitmentNote?: string;
   hardCopyAdded?: boolean;
+  interestEnabled?: boolean; // Optional per-bill interest (default false)
+  interestRateMonthly?: number; // % per month (Calendar full-month + 12m annual compound)
   createdAt: number; // epoch ms
 }
 

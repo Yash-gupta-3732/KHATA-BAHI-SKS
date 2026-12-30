@@ -90,6 +90,8 @@ export interface SaleInput {
   commitmentDate?: number | null;
   commitmentNote?: string;
   hardCopyAdded?: boolean;
+  interestEnabled?: boolean;
+  interestRateMonthly?: number;
 }
 
 export interface PaymentInput {
@@ -360,6 +362,11 @@ function mapSaleDoc(
         : null,
     commitmentNote: data.commitmentNote ? String(data.commitmentNote).trim() : '',
     hardCopyAdded: Boolean(data.hardCopyAdded ?? false),
+    interestEnabled: Boolean(data.interestEnabled ?? false),
+    interestRateMonthly:
+      data.interestRateMonthly !== null && data.interestRateMonthly !== undefined
+        ? Number(data.interestRateMonthly)
+        : 0,
     createdAt: toEpochMs(data.createdAt),
   };
 }
@@ -815,6 +822,11 @@ export async function addSaleTransaction(
       : null;
   const commitmentNote = commitmentDateMs ? (input.commitmentNote || '').trim().slice(0, 300) : '';
   const hardCopyAdded = Boolean(input.hardCopyAdded ?? false);
+  const interestEnabled = Boolean(input.interestEnabled ?? false);
+  const interestRateMonthly =
+    interestEnabled && Number.isFinite(input.interestRateMonthly) && (input.interestRateMonthly ?? 0) > 0
+      ? Number(input.interestRateMonthly)
+      : 0;
 
   const txPayload = {
     type: 'SALE' as const,
@@ -837,6 +849,8 @@ export async function addSaleTransaction(
     commitmentDate: commitmentDateMs ? Timestamp.fromMillis(commitmentDateMs) : null,
     commitmentNote,
     hardCopyAdded,
+    interestEnabled,
+    interestRateMonthly,
     createdAt: Timestamp.fromMillis(nowMs),
   };
 
@@ -982,6 +996,11 @@ export async function updateSaleTransaction(
         ? input.commitmentDate
         : null;
     const commitmentNote = commitmentDateMs ? (input.commitmentNote || '').trim().slice(0, 300) : '';
+    const interestEnabled = Boolean(input.interestEnabled ?? false);
+    const interestRateMonthly =
+      interestEnabled && Number.isFinite(input.interestRateMonthly) && (input.interestRateMonthly ?? 0) > 0
+        ? Number(input.interestRateMonthly)
+        : 0;
     const txUpdatePayload: Record<string, unknown> = {
       date: Timestamp.fromMillis(input.date),
       billBookNo,
@@ -1001,6 +1020,8 @@ export async function updateSaleTransaction(
       notes: input.notes.trim(),
       commitmentDate: commitmentDateMs ? Timestamp.fromMillis(commitmentDateMs) : null,
       commitmentNote,
+      interestEnabled,
+      interestRateMonthly,
     };
     if (input.hardCopyAdded !== undefined) {
       txUpdatePayload.hardCopyAdded = Boolean(input.hardCopyAdded);
